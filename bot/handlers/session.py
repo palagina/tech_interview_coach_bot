@@ -1,7 +1,7 @@
 from aiogram import Bot, F, Router
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
-from aiogram.types import BufferedInputFile, Message
+from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from aiogram.utils.chat_action import ChatActionSender
 
 from bot.config import get_settings
@@ -262,55 +262,51 @@ async def receive_answer(message: Message, state: FSMContext, bot: Bot) -> None:
     await state.update_data(current_index=next_index)
     await state.set_state(InterviewStates.awaiting_next)
     await message.answer(
-        f"When you're ready, tap <b>Next question</b> ➡️\n"
-        f"({remaining} question{'s' if remaining != 1 else ''} left)\n\n"
-        "Or /cancel to stop the session.",
+        f"({remaining} question{'s' if remaining != 1 else ''} left — or /cancel)",
         reply_markup=_next_keyboard(),
     )
 
 
-def _next_keyboard():
-    from aiogram.types import KeyboardButton, ReplyKeyboardMarkup
-    return ReplyKeyboardMarkup(
-        keyboard=[[KeyboardButton(text="Next question ➡️")]],
-        resize_keyboard=True,
-        one_time_keyboard=True,
+def _next_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text="Next question ➡️", callback_data="next_question")]]
     )
 
 
-@router.message(InterviewStates.awaiting_next, F.text.lower().in_(
-    {"next question ➡️", "next", "yes", "ready", "go", "continue", "➡️"}
-))
-async def next_question(message: Message, state: FSMContext, bot: Bot) -> None:
-    from aiogram.types import ReplyKeyboardRemove
-    await message.answer("Here comes the next one! 🎙", reply_markup=ReplyKeyboardRemove())
+@router.callback_query(F.data == "next_question")
+async def cb_next_question(callback: CallbackQuery, state: FSMContext, bot: Bot) -> None:
+    await callback.answer()
+    await callback.message.edit_reply_markup(reply_markup=None)
     await state.set_state(InterviewStates.awaiting_answer)
-    await _send_current_question(message, state, bot)
+    await _send_current_question(callback.message, state, bot)
 
 
-@router.message(InterviewStates.awaiting_next, F.text.lower().in_(
-    {"more questions ➕", "more questions", "more", "➕"}
-))
-async def more_questions(message: Message, state: FSMContext, bot: Bot) -> None:
-    from aiogram.types import ReplyKeyboardRemove
+@router.message(InterviewStates.awaiting_next, F.text)
+async def awaiting_next_text(message: Message) -> None:
+    await message.answer('Tap <b>Next question ➡️</b> in the message above, or /cancel to stop.')
+
+
+@router.callback_query(F.data == "more_questions")
+async def cb_more_questions(callback: CallbackQuery, state: FSMContext, bot: Bot) -> None:
+    await callback.answer()
+    await callback.message.edit_reply_markup(reply_markup=None)
     data = await state.get_data()
     position = data["position"]
     vacancy = data.get("vacancy")
+    message = callback.message
+    user_tg_id = callback.from_user.id
 
-    await message.answer(
-        "🧠 Generating new questions… this takes a few seconds.",
-        reply_markup=ReplyKeyboardRemove(),
-    )
+    await message.answer("🧠 Generating new questions… this takes a few seconds.")
 
     async with async_session_factory() as db:
-        user = await repo.get_or_create_user(db, message.from_user.id)
+        user = await repo.get_or_create_user(db, user_tg_id)
         already_asked = await repo.get_asked_question_texts(db, user.id, position)
 
     async with ChatActionSender.typing(bot=bot, chat_id=message.chat.id):
         questions = await generate_questions(position, vacancy, exclude=already_asked)
 
     async with async_session_factory() as db:
-        user = await repo.get_or_create_user(db, message.from_user.id)
+        user = await repo.get_or_create_user(db, user_tg_id)
         session = await repo.create_session(db, user.id, position, vacancy)
         rows = await repo.add_questions(db, session.id, questions)
         question_ids = [r.id for r in rows]
@@ -325,40 +321,24 @@ async def more_questions(message: Message, state: FSMContext, bot: Bot) -> None:
     await _send_current_question(message, state, bot)
 
 
-@router.message(InterviewStates.awaiting_next, F.text.lower().in_(
-    {"change role 🔄", "change role", "new role", "🔄"}
-))
-async def change_role(message: Message, state: FSMContext) -> None:
-    from aiogram.types import ReplyKeyboardRemove
+@router.callback_query(F.data == "change_role")
+async def cb_change_role(callback: CallbackQuery, state: FSMContext) -> None:
+    await callback.answer()
+    await callback.message.edit_reply_markup(reply_markup=None)
     await state.clear()
     await state.set_state(InterviewStates.waiting_position)
-    await message.answer(
-        "What position would you like to practice for now?",
-        reply_markup=ReplyKeyboardRemove(),
-    )
+    await callback.message.answer("What position would you like to practice for now?")
 
 
 @router.message(Command("newrole"))
 async def cmd_newrole(message: Message, state: FSMContext) -> None:
-    from aiogram.types import ReplyKeyboardRemove
     await state.clear()
     await state.set_state(InterviewStates.waiting_position)
-    await message.answer(
-        "What position would you like to practice for?",
-        reply_markup=ReplyKeyboardRemove(),
-    )
-
-
-@router.message(InterviewStates.awaiting_next)
-async def awaiting_next_catch_all(message: Message) -> None:
-    await message.answer(
-        'Tap <b>Next question ➡️</b> when you\'re ready, or /cancel to stop.'
-    )
+    await message.answer("What position would you like to practice for?")
 
 
 async def _advance(message: Message, state: FSMContext, bot: Bot) -> None:
     """Used only by /skip — jumps straight to the next question."""
-    from aiogram.types import ReplyKeyboardRemove
     data = await state.get_data()
     index = data["current_index"] + 1
     question_ids = data["question_ids"]
@@ -369,12 +349,11 @@ async def _advance(message: Message, state: FSMContext, bot: Bot) -> None:
 
     await state.update_data(current_index=index)
     await state.set_state(InterviewStates.awaiting_answer)
-    await message.answer("Moving on! 🎙", reply_markup=ReplyKeyboardRemove())
+    await message.answer("Moving on! 🎙")
     await _send_current_question(message, state, bot)
 
 
 async def _finish_session(message: Message, state: FSMContext, bot: Bot | None = None) -> None:
-    from aiogram.types import KeyboardButton, ReplyKeyboardMarkup
     data = await state.get_data()
     async with async_session_factory() as db:
         await repo.end_session(db, data["session_id"])
@@ -390,18 +369,13 @@ async def _finish_session(message: Message, state: FSMContext, bot: Bot | None =
     # Offer to continue with more questions or change role
     await state.update_data(scores=[], categories={})
     await state.set_state(InterviewStates.awaiting_next)
-    keyboard = ReplyKeyboardMarkup(
-        keyboard=[
-            [KeyboardButton(text="More questions ➕")],
-            [KeyboardButton(text="Change role 🔄")],
-        ],
-        resize_keyboard=True,
-        one_time_keyboard=True,
+    keyboard = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="More questions ➕", callback_data="more_questions")],
+            [InlineKeyboardButton(text="Change role 🔄", callback_data="change_role")],
+        ]
     )
-    await message.answer(
-        "What would you like to do next?",
-        reply_markup=keyboard,
-    )
+    await message.answer("What would you like to do next?", reply_markup=keyboard)
 
 
 @router.message(InterviewStates.awaiting_answer)
