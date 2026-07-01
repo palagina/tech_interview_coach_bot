@@ -7,7 +7,7 @@ RUN apt-get update \
 
 WORKDIR /app
 
-COPY pyproject.toml ./
+COPY pyproject.toml alembic.ini ./
 COPY bot ./bot
 COPY admin ./admin
 RUN pip install --no-cache-dir .
