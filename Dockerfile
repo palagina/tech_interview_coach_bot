@@ -8,8 +8,8 @@ RUN apt-get update \
 WORKDIR /app
 
 COPY pyproject.toml ./
-RUN pip install --no-cache-dir .
-
 COPY bot ./bot
+COPY admin ./admin
+RUN pip install --no-cache-dir .
 
 CMD ["python", "-m", "bot.main"]
