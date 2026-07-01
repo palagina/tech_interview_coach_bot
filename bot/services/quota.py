@@ -5,9 +5,9 @@ Free users
   - Welcome pool: 10 questions (one-time, lifetime)
   - After that: 3 questions per rolling 7-day window
 
-Subscribed users
+Pro subscribers
   - Welcome pool: 10 questions (one-time)
-  - After that: 50 questions per rolling 7-day window
+  - After that: 100 questions per rolling 30-day window
 """
 
 from dataclasses import dataclass
@@ -21,24 +21,28 @@ _settings = get_settings()
 
 WELCOME_POOL = 10
 FREE_WEEKLY = 3
-SUB_WEEKLY = 50
+PRO_MONTHLY = 100
 
 
 @dataclass
 class QuotaStatus:
     welcome_remaining: int   # questions left in the one-time welcome pool
-    weekly_remaining: int    # questions left in the current weekly window
+    period_remaining: int    # questions left in the current week/month window
     is_subscribed: bool
     total_answered: int
-    weekly_answered: int
+    period_answered: int     # answered in the current rolling window
 
     @property
     def available(self) -> int:
-        return self.welcome_remaining + self.weekly_remaining
+        return self.welcome_remaining + self.period_remaining
 
     @property
-    def weekly_limit(self) -> int:
-        return SUB_WEEKLY if self.is_subscribed else FREE_WEEKLY
+    def period_limit(self) -> int:
+        return PRO_MONTHLY if self.is_subscribed else FREE_WEEKLY
+
+    @property
+    def period_label(self) -> str:
+        return "month" if self.is_subscribed else "week"
 
     def summary(self) -> str:
         lines = []
@@ -48,11 +52,12 @@ class QuotaStatus:
                 f"{'s' if self.welcome_remaining != 1 else ''} remaining"
             )
         lines.append(
-            f"📅 This week: <b>{self.weekly_remaining}/{self.weekly_limit}</b> questions remaining"
+            f"📅 This {self.period_label}: "
+            f"<b>{self.period_remaining}/{self.period_limit}</b> questions remaining"
         )
         if not self.is_subscribed:
             lines.append(
-                "\n<i>Upgrade to Pro for 50 questions/week — /subscribe</i>"
+                f"\n<i>Upgrade to Pro for {PRO_MONTHLY} questions/month — /subscribe</i>"
             )
         return "\n".join(lines)
 
@@ -60,23 +65,26 @@ class QuotaStatus:
 async def get_quota(user: User) -> QuotaStatus:
     async with async_session_factory() as db:
         total = await repo.count_total_answers(db, user.id)
-        weekly = await repo.count_weekly_answers(db, user.id)
+        if user.is_subscribed:
+            period_answered = await repo.count_monthly_answers(db, user.id)
+            period_limit = PRO_MONTHLY
+        else:
+            period_answered = await repo.count_weekly_answers(db, user.id)
+            period_limit = FREE_WEEKLY
 
     welcome_remaining = max(0, WELCOME_POOL - total)
 
-    # Weekly quota only counts questions beyond the welcome pool.
+    # Period quota only counts questions beyond the welcome pool.
     post_welcome = max(0, total - WELCOME_POOL)
-    weekly_limit = SUB_WEEKLY if user.is_subscribed else FREE_WEEKLY
-    # Weekly window: questions answered this week that are post-welcome.
-    weekly_post = min(weekly, post_welcome)
-    weekly_remaining = max(0, weekly_limit - weekly_post)
+    period_post = min(period_answered, post_welcome)
+    period_remaining = max(0, period_limit - period_post)
 
     return QuotaStatus(
         welcome_remaining=welcome_remaining,
-        weekly_remaining=weekly_remaining,
+        period_remaining=period_remaining,
         is_subscribed=user.is_subscribed,
         total_answered=total,
-        weekly_answered=weekly,
+        period_answered=period_answered,
     )
 
 

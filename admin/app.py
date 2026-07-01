@@ -9,7 +9,7 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.templating import Jinja2Templates
 
 from bot.db.engine import init_db
-from admin.queries import dashboard_stats, list_users, user_detail
+from admin.queries import dashboard_stats, event_counts, list_users, recent_events, user_detail
 
 ADMIN_USER = os.environ.get("ADMIN_USER", "admin")
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "changeme")
@@ -42,7 +42,12 @@ def require_auth(credentials: HTTPBasicCredentials = Depends(security)):
 @app.get("/", response_class=HTMLResponse)
 async def dashboard(request: Request, _=Depends(require_auth)):
     stats = await dashboard_stats()
-    return templates.TemplateResponse("dashboard.html", {"request": request, "stats": stats})
+    counts = await event_counts()
+    events = await recent_events(limit=30)
+    return templates.TemplateResponse(
+        "dashboard.html",
+        {"request": request, "stats": stats, "event_counts": counts, "events": events},
+    )
 
 
 @app.get("/users", response_class=HTMLResponse)

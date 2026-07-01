@@ -15,6 +15,7 @@ _SYSTEM_PROMPT = (
 
 _USER_PROMPT_TEMPLATE = """Generate {n} interview questions for the role: "{position}".
 {vacancy_block}
+{exclude_block}
 Return ONLY valid JSON with this exact shape:
 {{
   "questions": [
@@ -30,14 +31,24 @@ Rules:
 - Exactly {n} questions."""
 
 
-def _build_user_prompt(position: str, vacancy: str | None, n: int) -> str:
+def _build_user_prompt(
+    position: str, vacancy: str | None, n: int, exclude: list[str] | None = None
+) -> str:
     vacancy_block = (
         f"Vacancy description to tailor questions to:\n{vacancy}\n"
         if vacancy
         else "No vacancy description provided; use general expectations for the role.\n"
     )
+    if exclude:
+        items = "\n".join(f"- {q}" for q in exclude[:50])  # cap to keep prompt small
+        exclude_block = (
+            f"The candidate has already been asked these questions — "
+            f"do NOT repeat them or ask about the same topic:\n{items}\n"
+        )
+    else:
+        exclude_block = ""
     return _USER_PROMPT_TEMPLATE.format(
-        n=n, position=position, vacancy_block=vacancy_block
+        n=n, position=position, vacancy_block=vacancy_block, exclude_block=exclude_block
     )
 
 
@@ -62,7 +73,7 @@ _FALLBACK = [
 
 
 async def generate_questions(
-    position: str, vacancy: str | None
+    position: str, vacancy: str | None, exclude: list[str] | None = None
 ) -> list[dict]:
     n = _settings.questions_per_session
     try:
@@ -71,7 +82,7 @@ async def generate_questions(
             response_format={"type": "json_object"},
             messages=[
                 {"role": "system", "content": _SYSTEM_PROMPT},
-                {"role": "user", "content": _build_user_prompt(position, vacancy, n)},
+                {"role": "user", "content": _build_user_prompt(position, vacancy, n, exclude)},
             ],
             temperature=0.8,
         )

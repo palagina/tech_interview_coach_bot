@@ -22,5 +22,55 @@
   </div>
   {% endfor %}
 </div>
-<a href="/users" class="btn btn-primary">View all users →</a>
+
+{% if event_counts %}
+<h5 class="mb-3">Events (last 30 days)</h5>
+<div class="row g-3 mb-5">
+  {% for event_type, cnt in event_counts.items() %}
+  <div class="col-6 col-md-3">
+    <div class="card border-0 shadow-sm">
+      <div class="card-body text-center">
+        <div class="fs-3 fw-bold">{{ cnt }}</div>
+        <div class="text-muted small">{{ event_type.replace("_", " ") }}</div>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h5 class="mb-0">Recent events</h5>
+  <a href="/users" class="btn btn-primary btn-sm">View all users →</a>
+</div>
+<div class="table-responsive">
+  <table class="table table-sm table-hover">
+    <thead class="table-light">
+      <tr>
+        <th>Time</th>
+        <th>Event</th>
+        <th>User</th>
+        <th>Payload</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for e in events %}
+      <tr>
+        <td class="text-muted small text-nowrap">{{ e.created_at.strftime("%Y-%m-%d %H:%M") if e.created_at else "—" }}</td>
+        <td>
+          {% if e.event_type == "new_user" %}<span class="badge bg-primary">new_user</span>
+          {% elif e.event_type == "session_started" %}<span class="badge bg-secondary">session_started</span>
+          {% elif e.event_type == "session_completed" %}<span class="badge bg-success">session_completed</span>
+          {% elif e.event_type == "paywall_hit" %}<span class="badge bg-warning text-dark">paywall_hit</span>
+          {% elif e.event_type == "quota_reset_notified" %}<span class="badge bg-info">quota_reset</span>
+          {% else %}<span class="badge bg-light text-dark">{{ e.event_type }}</span>
+          {% endif %}
+        </td>
+        <td class="small">{{ e.telegram_id or "—" }}</td>
+        <td class="small text-muted">{{ e.payload | tojson if e.payload else "—" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
 {% endblock %}

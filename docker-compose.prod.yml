@@ -48,16 +48,28 @@ services:
     env_file: .env
     environment:
       PGPASSWORD: ${POSTGRES_PASSWORD:-interview}
+      AWS_ACCESS_KEY_ID: ${B2_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${B2_APP_KEY:-}
+      B2_BUCKET: ${B2_BUCKET:-}
+      B2_ENDPOINT: ${B2_ENDPOINT:-}
     volumes:
       - ./backups:/backups
     entrypoint: >
-      sh -c "trap exit TERM;
-             while :; do
-               pg_dump -h postgres -U $${POSTGRES_USER:-interview} $${POSTGRES_DB:-interview_bot}
-               | gzip > /backups/db_$$(date +%Y%m%d_%H%M%S).sql.gz;
-               find /backups -name '*.sql.gz' -mtime +7 -delete;
-               sleep 24h;
-             done"
+      sh -c "
+        apk add --no-cache aws-cli 2>/dev/null || true;
+        trap exit TERM;
+        while :; do
+          FILE=/backups/db_$$(date +%Y%m%d_%H%M%S).sql.gz;
+          pg_dump -h postgres -U $${POSTGRES_USER:-interview} $${POSTGRES_DB:-interview_bot}
+            | gzip > $$FILE;
+          find /backups -name '*.sql.gz' -mtime +7 -delete;
+          if [ -n \"$$B2_BUCKET\" ]; then
+            aws s3 cp $$FILE s3://$$B2_BUCKET/$$(basename $$FILE)
+              --endpoint-url $$B2_ENDPOINT
+              --no-progress 2>&1 || echo 'B2 upload failed, keeping local copy';
+          fi;
+          sleep 24h;
+        done"
     depends_on:
       postgres:
         condition: service_healthy
@@ -66,3 +78,4 @@ services:
 volumes:
   certbot_www:
   certbot_certs:
+  pgdata:

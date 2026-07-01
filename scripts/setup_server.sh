@@ -27,10 +27,10 @@ chmod 600 /home/deploy/.ssh/authorized_keys
 
 echo "==> Cloning repository"
 # Replace with your actual repo URL
-REPO_URL="${REPO_URL:-https://github.com/YOUR_USERNAME/interview-bot.git}"
+REPO_URL="${REPO_URL:-https://github.com/palagina/tech_interview_coach_bot.git}"
 APP_DIR=/home/deploy/interview-bot
 if [ ! -d "$APP_DIR" ]; then
-  git clone "$REPO_URL" "$APP_DIR"
+  GIT_TERMINAL_PROMPT=0 git clone "$REPO_URL" "$APP_DIR"
   chown -R deploy:deploy "$APP_DIR"
 fi
 

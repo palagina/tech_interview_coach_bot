@@ -4,7 +4,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from bot.db.models import Answer, Question, Session, User
+from bot.db.models import Answer, BotEvent, Question, Session, User
 
 
 async def get_or_create_user(db: AsyncSession, telegram_id: int) -> User:
@@ -97,6 +97,21 @@ async def end_session(db: AsyncSession, session_id: int) -> None:
         await db.commit()
 
 
+async def get_asked_question_texts(
+    db: AsyncSession, user_id: int, position: str | None = None
+) -> list[str]:
+    """Return all question texts ever shown to this user (optionally filtered by position)."""
+    query = (
+        select(Question.text)
+        .join(Session, Question.session_id == Session.id)
+        .where(Session.user_id == user_id)
+    )
+    if position is not None:
+        query = query.where(Session.position == position)
+    result = await db.execute(query)
+    return list(result.scalars().all())
+
+
 async def get_session_scores(db: AsyncSession, session_id: int) -> list[Answer]:
     result = await db.execute(
         select(Answer)
@@ -171,6 +186,18 @@ async def count_weekly_answers(db: AsyncSession, user_id: int) -> int:
     return result.scalar_one()
 
 
+async def count_monthly_answers(db: AsyncSession, user_id: int) -> int:
+    """Questions answered in the last 30 days (rolling window)."""
+    since = datetime.now(UTC) - timedelta(days=30)
+    result = await db.execute(
+        select(func.count(Answer.id))
+        .join(Question, Answer.question_id == Question.id)
+        .join(Session, Question.session_id == Session.id)
+        .where(Session.user_id == user_id, Answer.answered_at >= since)
+    )
+    return result.scalar_one()
+
+
 async def grant_subscription(db: AsyncSession, user_id: int) -> None:
     user = await db.get(User, user_id)
     if user is not None:
@@ -191,4 +218,92 @@ async def increment_paywall_hit(db: AsyncSession, user_id: int) -> None:
     if user is not None:
         user.paywall_hit_count = (user.paywall_hit_count or 0) + 1
         await db.commit()
+
+
+# ---------------------------------------------------------------------------
+# Event logging
+# ---------------------------------------------------------------------------
+
+async def log_event(
+    db: AsyncSession,
+    event_type: str,
+    user_id: int | None = None,
+    payload: dict | None = None,
+) -> None:
+    db.add(BotEvent(user_id=user_id, event_type=event_type, payload=payload))
+    await db.commit()
+
+
+async def get_recent_events(
+    db: AsyncSession, limit: int = 100
+) -> list[BotEvent]:
+    result = await db.execute(
+        select(BotEvent)
+        .order_by(BotEvent.created_at.desc())
+        .limit(limit)
+    )
+    return list(result.scalars().all())
+
+
+async def get_last_event(
+    db: AsyncSession, user_id: int, event_type: str
+) -> BotEvent | None:
+    result = await db.execute(
+        select(BotEvent)
+        .where(BotEvent.user_id == user_id, BotEvent.event_type == event_type)
+        .order_by(BotEvent.created_at.desc())
+        .limit(1)
+    )
+    return result.scalar_one_or_none()
+
+
+async def get_free_users_for_quota_notification(db: AsyncSession) -> list[User]:
+    """
+    Return free users who:
+    - Have used their welcome pool (total_answers >= 10)
+    - Have 0 answers in the last 7 days (fresh weekly window)
+    - Have not been notified about this reset yet (no quota_reset_notified event in last 7 days)
+    """
+    since_7d = datetime.now(UTC) - timedelta(days=7)
+
+    # Users who answered something in last 7 days — exclude them
+    recently_active_subq = (
+        select(Session.user_id)
+        .join(Question, Question.session_id == Session.id)
+        .join(Answer, Answer.question_id == Question.id)
+        .where(Answer.answered_at >= since_7d)
+        .distinct()
+        .scalar_subquery()
+    )
+
+    # Users notified in last 7 days — exclude them
+    recently_notified_subq = (
+        select(BotEvent.user_id)
+        .where(
+            BotEvent.event_type == "quota_reset_notified",
+            BotEvent.created_at >= since_7d,
+        )
+        .distinct()
+        .scalar_subquery()
+    )
+
+    # Users past welcome pool: total answers >= 10
+    past_welcome_subq = (
+        select(Session.user_id)
+        .join(Question, Question.session_id == Session.id)
+        .join(Answer, Answer.question_id == Question.id)
+        .group_by(Session.user_id)
+        .having(func.count(Answer.id) >= 10)
+        .scalar_subquery()
+    )
+
+    result = await db.execute(
+        select(User).where(
+            User.is_subscribed.is_(False),
+            User.id.in_(past_welcome_subq),
+            User.id.not_in(recently_active_subq),
+            User.id.not_in(recently_notified_subq),
+        )
+    )
+    return list(result.scalars().all())
 

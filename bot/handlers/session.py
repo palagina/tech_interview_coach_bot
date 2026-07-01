@@ -23,9 +23,19 @@ router = Router()
 
 @router.message(CommandStart())
 async def cmd_start(message: Message, state: FSMContext) -> None:
+    from sqlalchemy import select as sa_select
+    from bot.db.models import Session as SessionModel
     async with async_session_factory() as db:
         user = await repo.get_or_create_user(db, message.from_user.id)
         used = await repo.count_sessions_today(db, user.id)
+        # Log new_user event on their very first session ever
+        total_sessions = (
+            await db.execute(
+                sa_select(SessionModel).where(SessionModel.user_id == user.id)
+            )
+        ).scalars().all()
+        if len(total_sessions) == 0:
+            await repo.log_event(db, "new_user", user_id=user.id)
 
     if used >= settings.sessions_per_day:
         await message.answer(
@@ -42,7 +52,8 @@ async def cmd_start(message: Message, state: FSMContext) -> None:
         "and I'll give you feedback on your answers and English.\n\n"
         "🎁 <b>You start with 10 free questions.</b> After that:\n"
         "• 🆓 Free: 3 questions/week\n"
-        "• ⭐ Pro: 50 questions/week — /subscribe\n\n"
+        "• ⭐ Pro: 100 questions/month — /subscribe\n\n"
+        "Your answers are saved so questions never repeat.\n\n"
         "<b>What position are you preparing for?</b>\n"
         "e.g. <i>Senior Python Backend Engineer</i>"
     )
@@ -60,6 +71,7 @@ async def cmd_help(message: Message) -> None:
         "/start — new session\n"
         "/skip — skip vacancy or current question\n"
         "/repeat — replay the current question\n"
+        "/newrole — switch to a different position\n"
         "/cancel — stop the session\n"
         "/history — your last 10 sessions\n"
         "/stats — progress chart and trend\n"
@@ -107,8 +119,12 @@ async def _begin_session(
 
     await message.answer("🧠 Preparing your questions… this takes a few seconds.")
 
+    async with async_session_factory() as db:
+        user = await repo.get_or_create_user(db, message.from_user.id)
+        already_asked = await repo.get_asked_question_texts(db, user.id, position)
+
     async with ChatActionSender.typing(bot=bot, chat_id=message.chat.id):
-        questions = await generate_questions(position, vacancy)
+        questions = await generate_questions(position, vacancy, exclude=already_asked)
 
     async with async_session_factory() as db:
         user = await repo.get_or_create_user(db, message.from_user.id)
@@ -148,12 +164,11 @@ async def _send_current_question(
         quota = await get_quota(user)
         async with async_session_factory() as db:
             await repo.increment_paywall_hit(db, user.id)
-        weekly_limit = quota.weekly_limit
+            await repo.log_event(db, "paywall_hit", user_id=user.id)
         await message.answer(
             "⛔ <b>You've used all your available questions.</b>\n\n"
             + quota.summary()
-            + f"\n\nFree users get <b>{weekly_limit} questions/week</b> after the welcome pool. "
-            "Upgrade for <b>50/week</b> → /subscribe"
+            + "\n\nUpgrade to Pro for <b>100 questions/month</b> → /subscribe"
         )
         await state.clear()
         return
@@ -240,7 +255,7 @@ async def receive_answer(message: Message, state: FSMContext, bot: Bot) -> None:
     # Don't auto-advance — let the user decide when they're ready.
     next_index = index + 1
     if next_index >= len(question_ids):
-        await _finish_session(message, state)
+        await _finish_session(message, state, bot)
         return
 
     remaining = len(question_ids) - next_index
@@ -273,6 +288,67 @@ async def next_question(message: Message, state: FSMContext, bot: Bot) -> None:
     await _send_current_question(message, state, bot)
 
 
+@router.message(InterviewStates.awaiting_next, F.text.lower().in_(
+    {"more questions ➕", "more questions", "more", "➕"}
+))
+async def more_questions(message: Message, state: FSMContext, bot: Bot) -> None:
+    from aiogram.types import ReplyKeyboardRemove
+    data = await state.get_data()
+    position = data["position"]
+    vacancy = data.get("vacancy")
+
+    await message.answer(
+        "🧠 Generating new questions… this takes a few seconds.",
+        reply_markup=ReplyKeyboardRemove(),
+    )
+
+    async with async_session_factory() as db:
+        user = await repo.get_or_create_user(db, message.from_user.id)
+        already_asked = await repo.get_asked_question_texts(db, user.id, position)
+
+    async with ChatActionSender.typing(bot=bot, chat_id=message.chat.id):
+        questions = await generate_questions(position, vacancy, exclude=already_asked)
+
+    async with async_session_factory() as db:
+        user = await repo.get_or_create_user(db, message.from_user.id)
+        session = await repo.create_session(db, user.id, position, vacancy)
+        rows = await repo.add_questions(db, session.id, questions)
+        question_ids = [r.id for r in rows]
+
+    await state.update_data(
+        session_id=session.id,
+        question_ids=question_ids,
+        current_index=0,
+    )
+    await state.set_state(InterviewStates.awaiting_answer)
+    await message.answer(f"Ready! {len(question_ids)} more questions on <b>{position}</b>. 🎙")
+    await _send_current_question(message, state, bot)
+
+
+@router.message(InterviewStates.awaiting_next, F.text.lower().in_(
+    {"change role 🔄", "change role", "new role", "🔄"}
+))
+async def change_role(message: Message, state: FSMContext) -> None:
+    from aiogram.types import ReplyKeyboardRemove
+    await state.clear()
+    await state.set_state(InterviewStates.waiting_position)
+    await message.answer(
+        "What position would you like to practice for now?",
+        reply_markup=ReplyKeyboardRemove(),
+    )
+
+
+@router.message(Command("newrole"))
+async def cmd_newrole(message: Message, state: FSMContext) -> None:
+    from aiogram.types import ReplyKeyboardRemove
+    await state.clear()
+    await state.set_state(InterviewStates.waiting_position)
+    await message.answer(
+        "What position would you like to practice for?",
+        reply_markup=ReplyKeyboardRemove(),
+    )
+
+
 @router.message(InterviewStates.awaiting_next)
 async def awaiting_next_catch_all(message: Message) -> None:
     await message.answer(
@@ -288,7 +364,7 @@ async def _advance(message: Message, state: FSMContext, bot: Bot) -> None:
     question_ids = data["question_ids"]
 
     if index >= len(question_ids):
-        await _finish_session(message, state)
+        await _finish_session(message, state, bot)
         return
 
     await state.update_data(current_index=index)
@@ -297,15 +373,35 @@ async def _advance(message: Message, state: FSMContext, bot: Bot) -> None:
     await _send_current_question(message, state, bot)
 
 
-async def _finish_session(message: Message, state: FSMContext) -> None:
+async def _finish_session(message: Message, state: FSMContext, bot: Bot | None = None) -> None:
+    from aiogram.types import KeyboardButton, ReplyKeyboardMarkup
     data = await state.get_data()
     async with async_session_factory() as db:
         await repo.end_session(db, data["session_id"])
+        user = await repo.get_or_create_user(db, message.from_user.id)
+        await repo.log_event(db, "session_completed", user_id=user.id,
+                             payload={"session_id": data["session_id"],
+                                      "score_avg": round(sum(data.get("scores", [1])) / max(len(data.get("scores", [1])), 1), 1)})
 
     await message.answer(
         format_summary(data["position"], data.get("scores", []), data.get("categories", {}))
     )
-    await state.clear()
+
+    # Offer to continue with more questions or change role
+    await state.update_data(scores=[], categories={})
+    await state.set_state(InterviewStates.awaiting_next)
+    keyboard = ReplyKeyboardMarkup(
+        keyboard=[
+            [KeyboardButton(text="More questions ➕")],
+            [KeyboardButton(text="Change role 🔄")],
+        ],
+        resize_keyboard=True,
+        one_time_keyboard=True,
+    )
+    await message.answer(
+        "What would you like to do next?",
+        reply_markup=keyboard,
+    )
 
 
 @router.message(InterviewStates.awaiting_answer)

@@ -4,7 +4,7 @@ from aiogram.types import Message
 
 from bot.db.engine import async_session_factory
 from bot.db import repository as repo
-from bot.services.quota import FREE_WEEKLY, SUB_WEEKLY, WELCOME_POOL, get_quota
+from bot.services.quota import FREE_WEEKLY, PRO_MONTHLY, WELCOME_POOL, get_quota
 
 router = Router()
 
@@ -39,15 +39,19 @@ async def cmd_subscribe(message: Message) -> None:
     if user.is_subscribed:
         await message.answer(
             "✅ You're already a <b>Pro subscriber</b>!\n\n"
-            f"You have <b>{SUB_WEEKLY} questions/week</b>. "
+            f"You have <b>{PRO_MONTHLY} questions/month</b>. "
             "Use /quota to check your balance."
         )
         return
 
     await message.answer(
         "<b>⭐ Upgrade to Pro</b>\n\n"
-        f"<b>Free plan:</b> {WELCOME_POOL} welcome questions, then {FREE_WEEKLY}/week\n"
-        f"<b>Pro plan:</b> {WELCOME_POOL} welcome questions, then {SUB_WEEKLY}/week\n\n"
+        f"🆓 <b>Free plan:</b>\n"
+        f"  • {WELCOME_POOL} welcome questions (one-time)\n"
+        f"  • Then {FREE_WEEKLY} questions per week\n\n"
+        f"⭐ <b>Pro plan:</b>\n"
+        f"  • {WELCOME_POOL} welcome questions (one-time)\n"
+        f"  • Then {PRO_MONTHLY} questions per month\n\n"
         "To subscribe, contact the bot admin or use the link below:\n"
         f"{PAYMENT_LINK}\n\n"
         "<i>Once payment is confirmed your account will be upgraded automatically.</i>"

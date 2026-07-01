@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot.db.engine import async_session_factory
-from bot.db.models import Answer, Question, Session, User
+from bot.db.models import Answer, BotEvent, Question, Session, User
 
 
 async def dashboard_stats() -> dict:
@@ -134,3 +134,42 @@ async def user_detail(user_id: int) -> dict | None:
             "created_at": user.created_at,
             "sessions": sessions,
         }
+
+
+async def recent_events(limit: int = 50) -> list[dict]:
+    async with async_session_factory() as db:
+        rows = await db.execute(
+            select(
+                BotEvent.id,
+                BotEvent.event_type,
+                BotEvent.payload,
+                BotEvent.created_at,
+                User.telegram_id,
+            )
+            .outerjoin(User, User.id == BotEvent.user_id)
+            .order_by(BotEvent.created_at.desc())
+            .limit(limit)
+        )
+        return [
+            {
+                "id": r.id,
+                "event_type": r.event_type,
+                "payload": r.payload,
+                "created_at": r.created_at,
+                "telegram_id": r.telegram_id,
+            }
+            for r in rows.all()
+        ]
+
+
+async def event_counts() -> dict:
+    """Summary counts per event type for the last 30 days."""
+    since_30d = datetime.now(UTC) - timedelta(days=30)
+    async with async_session_factory() as db:
+        rows = await db.execute(
+            select(BotEvent.event_type, func.count(BotEvent.id).label("cnt"))
+            .where(BotEvent.created_at >= since_30d)
+            .group_by(BotEvent.event_type)
+            .order_by(func.count(BotEvent.id).desc())
+        )
+        return {r.event_type: r.cnt for r in rows.all()}
