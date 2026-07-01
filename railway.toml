@@ -1,0 +1,11 @@
+[build]
+builder = "dockerfile"
+dockerfilePath = "Dockerfile"
+
+# Bot service — default service in this file.
+# Create a second Railway service (same repo) for the admin panel
+# and set START_COMMAND=fastapi run admin/app.py --host 0.0.0.0 --port $PORT
+[deploy]
+startCommand = "python -m bot.main"
+restartPolicyType = "on_failure"
+restartPolicyMaxRetries = 5

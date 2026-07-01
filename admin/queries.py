@@ -1,0 +1,136 @@
+"""
+Read-only queries for the admin dashboard.
+All functions return plain dicts/lists — no ORM objects cross the boundary.
+"""
+
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from bot.db.engine import async_session_factory
+from bot.db.models import Answer, Question, Session, User
+
+
+async def dashboard_stats() -> dict:
+    async with async_session_factory() as db:
+        total_users = (await db.execute(select(func.count(User.id)))).scalar_one()
+        total_sessions = (await db.execute(select(func.count(Session.id)))).scalar_one()
+        total_answers = (await db.execute(select(func.count(Answer.id)))).scalar_one()
+        subscribed = (
+            await db.execute(
+                select(func.count(User.id)).where(User.is_subscribed.is_(True))
+            )
+        ).scalar_one()
+        paywall_hits = (
+            await db.execute(select(func.sum(User.paywall_hit_count)))
+        ).scalar_one() or 0
+        since_7d = datetime.now(UTC) - timedelta(days=7)
+        new_users_7d = (
+            await db.execute(
+                select(func.count(User.id)).where(User.created_at >= since_7d)
+            )
+        ).scalar_one()
+    return {
+        "total_users": total_users,
+        "total_sessions": total_sessions,
+        "total_answers": total_answers,
+        "subscribed": subscribed,
+        "paywall_hits": paywall_hits,
+        "new_users_7d": new_users_7d,
+    }
+
+
+async def list_users(limit: int = 200) -> list[dict]:
+    async with async_session_factory() as db:
+        rows = await db.execute(
+            select(
+                User.id,
+                User.telegram_id,
+                User.is_subscribed,
+                User.subscribed_at,
+                User.paywall_hit_count,
+                User.created_at,
+                func.count(Session.id.distinct()).label("session_count"),
+                func.count(Answer.id).label("answer_count"),
+                func.avg(Answer.score).label("avg_score"),
+            )
+            .outerjoin(Session, Session.user_id == User.id)
+            .outerjoin(Question, Question.session_id == Session.id)
+            .outerjoin(Answer, Answer.question_id == Question.id)
+            .group_by(User.id)
+            .order_by(User.created_at.desc())
+            .limit(limit)
+        )
+        return [
+            {
+                "id": r.id,
+                "telegram_id": r.telegram_id,
+                "is_subscribed": r.is_subscribed,
+                "subscribed_at": r.subscribed_at,
+                "paywall_hit_count": r.paywall_hit_count,
+                "created_at": r.created_at,
+                "session_count": r.session_count,
+                "answer_count": r.answer_count,
+                "avg_score": round(float(r.avg_score), 1) if r.avg_score else None,
+            }
+            for r in rows.all()
+        ]
+
+
+async def user_detail(user_id: int) -> dict | None:
+    async with async_session_factory() as db:
+        user = await db.get(User, user_id)
+        if not user:
+            return None
+
+        sessions_rows = await db.execute(
+            select(Session)
+            .where(Session.user_id == user_id)
+            .order_by(Session.started_at.desc())
+        )
+        sessions = []
+        for s in sessions_rows.scalars().all():
+            q_rows = await db.execute(
+                select(
+                    Question.order_index,
+                    Question.category,
+                    Question.difficulty,
+                    Question.text,
+                    Answer.score,
+                )
+                .outerjoin(Answer, Answer.question_id == Question.id)
+                .where(Question.session_id == s.id)
+                .order_by(Question.order_index)
+            )
+            questions = [
+                {
+                    "index": r.order_index + 1,
+                    "category": r.category,
+                    "difficulty": r.difficulty,
+                    "text": r.text,
+                    "score": r.score,
+                }
+                for r in q_rows.all()
+            ]
+            answered = [q for q in questions if q["score"] is not None]
+            avg = round(sum(q["score"] for q in answered) / len(answered), 1) if answered else None
+            sessions.append(
+                {
+                    "id": s.id,
+                    "position": s.position,
+                    "started_at": s.started_at,
+                    "ended_at": s.ended_at,
+                    "questions": questions,
+                    "avg_score": avg,
+                }
+            )
+        return {
+            "id": user.id,
+            "telegram_id": user.telegram_id,
+            "is_subscribed": user.is_subscribed,
+            "subscribed_at": user.subscribed_at,
+            "paywall_hit_count": user.paywall_hit_count,
+            "created_at": user.created_at,
+            "sessions": sessions,
+        }

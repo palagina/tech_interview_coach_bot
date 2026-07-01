@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block title %}User {{ user.telegram_id }}{% endblock %}
+{% block content %}
+<div class="d-flex align-items-center gap-3 mb-4">
+  <a href="/users" class="btn btn-sm btn-outline-secondary">← Back</a>
+  <h4 class="mb-0">
+    User <span class="font-monospace">{{ user.telegram_id }}</span>
+    {% if user.is_subscribed %}
+      <span class="badge bg-success ms-2">⭐ Pro</span>
+    {% else %}
+      <span class="badge bg-secondary ms-2">Free</span>
+    {% endif %}
+  </h4>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-auto">
+    <div class="card border-0 shadow-sm px-3 py-2 text-center">
+      <div class="fw-bold">{{ user.sessions|length }}</div>
+      <div class="text-muted small">Sessions</div>
+    </div>
+  </div>
+  <div class="col-auto">
+    <div class="card border-0 shadow-sm px-3 py-2 text-center">
+      <div class="fw-bold">{{ user.created_at.strftime('%d %b %Y') if user.created_at else '—' }}</div>
+      <div class="text-muted small">Joined</div>
+    </div>
+  </div>
+  <div class="col-auto">
+    <div class="card border-0 shadow-sm px-3 py-2 text-center">
+      {% if user.paywall_hit_count > 0 %}
+        <div class="fw-bold text-warning">{{ user.paywall_hit_count }}×</div>
+      {% else %}
+        <div class="fw-bold text-muted">0</div>
+      {% endif %}
+      <div class="text-muted small">Paywall hits</div>
+    </div>
+  </div>
+  {% if user.subscribed_at %}
+  <div class="col-auto">
+    <div class="card border-0 shadow-sm px-3 py-2 text-center">
+      <div class="fw-bold text-success">{{ user.subscribed_at.strftime('%d %b %Y') }}</div>
+      <div class="text-muted small">Subscribed</div>
+    </div>
+  </div>
+  {% endif %}
+</div>
+
+{% for s in user.sessions %}
+<div class="card shadow-sm border-0 mb-3">
+  <div class="card-header bg-white d-flex justify-content-between align-items-center">
+    <div>
+      <strong>{{ s.position }}</strong>
+      <span class="text-muted small ms-2">{{ s.started_at.strftime('%d %b %Y %H:%M') if s.started_at else '' }}</span>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+      {% if s.avg_score is not none %}
+        {% if s.avg_score >= 7 %}
+          <span class="score-pill score-high">avg {{ s.avg_score }}</span>
+        {% elif s.avg_score >= 5 %}
+          <span class="score-pill score-mid">avg {{ s.avg_score }}</span>
+        {% else %}
+          <span class="score-pill score-low">avg {{ s.avg_score }}</span>
+        {% endif %}
+      {% endif %}
+      {% if not s.ended_at %}<span class="badge bg-warning text-dark">in progress</span>{% endif %}
+    </div>
+  </div>
+  <table class="table table-sm mb-0 align-middle">
+    <thead class="table-light">
+      <tr>
+        <th style="width:2rem">#</th>
+        <th>Question</th>
+        <th style="width:6rem">Category</th>
+        <th style="width:5rem">Difficulty</th>
+        <th style="width:5rem">Score</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for q in s.questions %}
+      <tr>
+        <td class="text-muted">{{ q.index }}</td>
+        <td>{{ q.text }}</td>
+        <td><span class="badge bg-light text-dark border">{{ q.category }}</span></td>
+        <td>
+          {% if q.difficulty == 'hard' %}<span class="text-danger">hard</span>
+          {% elif q.difficulty == 'medium' %}<span class="text-warning">medium</span>
+          {% else %}<span class="text-success">easy</span>{% endif %}
+        </td>
+        <td>
+          {% if q.score is not none %}
+            {% if q.score >= 7 %}
+              <span class="score-pill score-high">{{ q.score }}/10</span>
+            {% elif q.score >= 5 %}
+              <span class="score-pill score-mid">{{ q.score }}/10</span>
+            {% else %}
+              <span class="score-pill score-low">{{ q.score }}/10</span>
+            {% endif %}
+          {% else %}
+            <span class="score-pill score-none">—</span>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+  <p class="text-muted">No sessions yet.</p>
+{% endfor %}
+{% endblock %}

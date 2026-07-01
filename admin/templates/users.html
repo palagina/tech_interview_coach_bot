@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Users{% endblock %}
+{% block content %}
+<h4 class="mb-3">Users <span class="text-muted fs-6">({{ users|length }})</span></h4>
+<div class="card shadow-sm border-0">
+<table class="table table-hover table-sm mb-0 align-middle">
+  <thead class="table-light">
+    <tr>
+      <th>#</th>
+      <th>Telegram ID</th>
+      <th>Joined</th>
+      <th>Sessions</th>
+      <th>Questions</th>
+      <th>Avg score</th>
+      <th>Paywall hits</th>
+      <th>Tier</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for u in users %}
+    <tr>
+      <td><a href="/users/{{ u.id }}" class="text-decoration-none">{{ u.id }}</a></td>
+      <td><a href="/users/{{ u.id }}" class="text-decoration-none font-monospace">{{ u.telegram_id }}</a></td>
+      <td class="text-muted small">{{ u.created_at.strftime('%d %b %Y') if u.created_at else '—' }}</td>
+      <td>{{ u.session_count }}</td>
+      <td>{{ u.answer_count }}</td>
+      <td>
+        {% if u.avg_score is not none %}
+          {% if u.avg_score >= 7 %}
+            <span class="score-pill score-high">{{ u.avg_score }}</span>
+          {% elif u.avg_score >= 5 %}
+            <span class="score-pill score-mid">{{ u.avg_score }}</span>
+          {% else %}
+            <span class="score-pill score-low">{{ u.avg_score }}</span>
+          {% endif %}
+        {% else %}
+          <span class="text-muted">—</span>
+        {% endif %}
+      </td>
+      <td>
+        {% if u.paywall_hit_count > 0 %}
+          <span class="badge bg-warning text-dark">{{ u.paywall_hit_count }}×</span>
+        {% else %}—{% endif %}
+      </td>
+      <td>
+        {% if u.is_subscribed %}
+          <span class="badge bg-success">⭐ Pro</span>
+        {% else %}
+          <span class="badge bg-secondary">Free</span>
+        {% endif %}
+      </td>
+    </tr>
+  {% else %}
+    <tr><td colspan="8" class="text-center text-muted py-4">No users yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

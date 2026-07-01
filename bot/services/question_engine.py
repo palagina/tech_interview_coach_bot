@@ -1,0 +1,85 @@
+import json
+
+from bot.config import get_settings
+from bot.logging_config import get_logger
+from bot.services.openai_client import get_client
+
+log = get_logger(__name__)
+_settings = get_settings()
+
+_SYSTEM_PROMPT = (
+    "You are a senior technical interviewer. Generate concise interview questions "
+    "that a candidate must answer OUT LOUD in English. Keep each question phrased "
+    "naturally, as if spoken. Avoid questions that require writing code on screen."
+)
+
+_USER_PROMPT_TEMPLATE = """Generate {n} interview questions for the role: "{position}".
+{vacancy_block}
+Return ONLY valid JSON with this exact shape:
+{{
+  "questions": [
+    {{"category": "algorithms", "difficulty": "medium", "question": "..."}}
+  ]
+}}
+
+Rules:
+- Mix categories: ~3 technical/domain, 2 algorithms/data-structures,
+  2 system-design, 2 behavioural, 1 English-communication check.
+- difficulty is one of: easy, medium, hard.
+- Questions must be answerable verbally in 1-2 minutes.
+- Exactly {n} questions."""
+
+
+def _build_user_prompt(position: str, vacancy: str | None, n: int) -> str:
+    vacancy_block = (
+        f"Vacancy description to tailor questions to:\n{vacancy}\n"
+        if vacancy
+        else "No vacancy description provided; use general expectations for the role.\n"
+    )
+    return _USER_PROMPT_TEMPLATE.format(
+        n=n, position=position, vacancy_block=vacancy_block
+    )
+
+
+# Minimal static fallback so a session can always start even if the API fails.
+_FALLBACK = [
+    {
+        "category": "behavioural",
+        "difficulty": "easy",
+        "question": "Tell me about yourself and your experience for this role.",
+    },
+    {
+        "category": "technical",
+        "difficulty": "medium",
+        "question": "Describe a technically challenging project you worked on.",
+    },
+    {
+        "category": "system-design",
+        "difficulty": "medium",
+        "question": "How would you design a URL shortening service?",
+    },
+]
+
+
+async def generate_questions(
+    position: str, vacancy: str | None
+) -> list[dict]:
+    n = _settings.questions_per_session
+    try:
+        response = await get_client().chat.completions.create(
+            model=_settings.question_model,
+            response_format={"type": "json_object"},
+            messages=[
+                {"role": "system", "content": _SYSTEM_PROMPT},
+                {"role": "user", "content": _build_user_prompt(position, vacancy, n)},
+            ],
+            temperature=0.8,
+        )
+        payload = json.loads(response.choices[0].message.content)
+        questions = payload.get("questions", [])
+        if not questions:
+            raise ValueError("Empty questions list from model")
+        return questions[:n]
+    except Exception as exc:  # noqa: BLE001 - fall back gracefully
+        log.error("question_generation_failed", error=str(exc))
+        return _FALLBACK

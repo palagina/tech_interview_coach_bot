@@ -1,0 +1,55 @@
+from functools import lru_cache
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", extra="ignore"
+    )
+
+    # Telegram
+    bot_token: str = Field(alias="BOT_TOKEN")
+
+    # OpenAI
+    openai_api_key: str = Field(alias="OPENAI_API_KEY")
+    question_model: str = Field(default="gpt-4o", alias="QUESTION_MODEL")
+    feedback_model: str = Field(default="gpt-4o-mini", alias="FEEDBACK_MODEL")
+    tts_model: str = Field(default="tts-1", alias="TTS_MODEL")
+    tts_voice: str = Field(default="onyx", alias="TTS_VOICE")
+    stt_model: str = Field(default="whisper-1", alias="STT_MODEL")
+
+    # Database
+    postgres_host: str = Field(default="localhost", alias="POSTGRES_HOST")
+    postgres_port: int = Field(default=5432, alias="POSTGRES_PORT")
+    postgres_user: str = Field(default="interview", alias="POSTGRES_USER")
+    postgres_password: str = Field(default="interview", alias="POSTGRES_PASSWORD")
+    postgres_db: str = Field(default="interview_bot", alias="POSTGRES_DB")
+
+    # Redis
+    redis_host: str = Field(default="localhost", alias="REDIS_HOST")
+    redis_port: int = Field(default=6379, alias="REDIS_PORT")
+
+    # App behaviour
+    questions_per_session: int = Field(default=10, alias="QUESTIONS_PER_SESSION")
+    max_answer_seconds: int = Field(default=180, alias="MAX_ANSWER_SECONDS")
+    sessions_per_day: int = Field(default=3, alias="SESSIONS_PER_DAY")
+    free_questions_limit: int = Field(default=10, alias="FREE_QUESTIONS_LIMIT")
+    log_level: str = Field(default="INFO", alias="LOG_LEVEL")
+
+    @property
+    def database_url(self) -> str:
+        return (
+            f"postgresql+asyncpg://{self.postgres_user}:{self.postgres_password}"
+            f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
+        )
+
+    @property
+    def redis_url(self) -> str:
+        return f"redis://{self.redis_host}:{self.redis_port}/0"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

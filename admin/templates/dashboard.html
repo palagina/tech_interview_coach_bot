@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<h4 class="mb-4">Dashboard</h4>
+<div class="row g-3 mb-5">
+  {% set cards = [
+    ("Total users",    stats.total_users,    "primary"),
+    ("New (7 days)",   stats.new_users_7d,   "info"),
+    ("Total sessions", stats.total_sessions, "secondary"),
+    ("Q&A answered",   stats.total_answers,  "dark"),
+    ("Subscribers",    stats.subscribed,     "success"),
+    ("Paywall hits",   stats.paywall_hits,   "warning"),
+  ] %}
+  {% for label, value, color in cards %}
+  <div class="col-6 col-md-4 col-lg-2">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body text-center">
+        <div class="fs-2 fw-bold text-{{ color }}">{{ value }}</div>
+        <div class="text-muted small">{{ label }}</div>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+<a href="/users" class="btn btn-primary">View all users →</a>
+{% endblock %}
