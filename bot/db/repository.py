@@ -7,14 +7,31 @@ from sqlalchemy.orm import selectinload
 from bot.db.models import Answer, BotEvent, Question, Session, User
 
 
-async def get_or_create_user(db: AsyncSession, telegram_id: int) -> User:
+async def get_or_create_user(
+    db: AsyncSession,
+    telegram_id: int,
+    username: str | None = None,
+    first_name: str | None = None,
+) -> User:
     result = await db.execute(select(User).where(User.telegram_id == telegram_id))
     user = result.scalar_one_or_none()
     if user is None:
-        user = User(telegram_id=telegram_id)
+        user = User(telegram_id=telegram_id, username=username, first_name=first_name)
         db.add(user)
         await db.commit()
         await db.refresh(user)
+    else:
+        # Keep profile fields in sync when Telegram provides them.
+        updated = False
+        if username is not None and user.username != username:
+            user.username = username
+            updated = True
+        if first_name is not None and user.first_name != first_name:
+            user.first_name = first_name
+            updated = True
+        if updated:
+            await db.commit()
+            await db.refresh(user)
     return user
 
 

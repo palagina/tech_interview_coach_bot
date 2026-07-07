@@ -15,7 +15,11 @@ PAYMENT_LINK = "https://t.me/TechInterviewCoach_bot"  # placeholder
 @router.message(Command("quota"))
 async def cmd_quota(message: Message) -> None:
     async with async_session_factory() as db:
-        user = await repo.get_or_create_user(db, message.from_user.id)
+        user = await repo.get_or_create_user(
+            db, message.from_user.id,
+            username=message.from_user.username,
+            first_name=message.from_user.first_name,
+        )
 
     quota = await get_quota(user)
     tier = "⭐ Pro subscriber" if quota.is_subscribed else "🆓 Free"
@@ -34,7 +38,11 @@ async def cmd_quota(message: Message) -> None:
 @router.message(Command("subscribe"))
 async def cmd_subscribe(message: Message) -> None:
     async with async_session_factory() as db:
-        user = await repo.get_or_create_user(db, message.from_user.id)
+        user = await repo.get_or_create_user(
+            db, message.from_user.id,
+            username=message.from_user.username,
+            first_name=message.from_user.first_name,
+        )
 
     if user.is_subscribed:
         await message.answer(

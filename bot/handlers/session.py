@@ -10,7 +10,7 @@ from bot.db import repository as repo
 from bot.handlers.formatting import format_feedback, format_summary
 from bot.handlers.states import InterviewStates
 from bot.logging_config import get_logger
-from bot.services.feedback import analyse_answer
+from bot.services.feedback import analyse_answer, generate_example_answer
 from bot.services.question_engine import generate_questions
 from bot.services.quota import get_quota, has_questions_available
 from bot.services.stt import transcribe
@@ -26,7 +26,11 @@ async def cmd_start(message: Message, state: FSMContext) -> None:
     from sqlalchemy import select as sa_select
     from bot.db.models import Session as SessionModel
     async with async_session_factory() as db:
-        user = await repo.get_or_create_user(db, message.from_user.id)
+        user = await repo.get_or_create_user(
+            db, message.from_user.id,
+            username=message.from_user.username,
+            first_name=message.from_user.first_name,
+        )
         used = await repo.count_sessions_today(db, user.id)
         # Log new_user event on their very first session ever
         total_sessions = (
@@ -69,6 +73,7 @@ async def cmd_help(message: Message) -> None:
         "4. Get instant feedback\n\n"
         "<b>Commands</b>\n"
         "/start — new session\n"
+        "/next — go to the next question\n"
         "/skip — skip vacancy or current question\n"
         "/repeat — replay the current question\n"
         "/newrole — switch to a different position\n"
@@ -120,14 +125,22 @@ async def _begin_session(
     await message.answer("🧠 Preparing your questions… this takes a few seconds.")
 
     async with async_session_factory() as db:
-        user = await repo.get_or_create_user(db, message.from_user.id)
+        user = await repo.get_or_create_user(
+            db, message.from_user.id,
+            username=message.from_user.username,
+            first_name=message.from_user.first_name,
+        )
         already_asked = await repo.get_asked_question_texts(db, user.id, position)
 
     async with ChatActionSender.typing(bot=bot, chat_id=message.chat.id):
         questions = await generate_questions(position, vacancy, exclude=already_asked)
 
     async with async_session_factory() as db:
-        user = await repo.get_or_create_user(db, message.from_user.id)
+        user = await repo.get_or_create_user(
+            db, message.from_user.id,
+            username=message.from_user.username,
+            first_name=message.from_user.first_name,
+        )
         session = await repo.create_session(db, user.id, position, vacancy)
         rows = await repo.add_questions(db, session.id, questions)
         question_ids = [r.id for r in rows]
@@ -158,7 +171,11 @@ async def _send_current_question(
 
     # --- Quota check ---
     async with async_session_factory() as db:
-        user = await repo.get_or_create_user(db, message.from_user.id)
+        user = await repo.get_or_create_user(
+            db, message.from_user.id,
+            username=message.from_user.username,
+            first_name=message.from_user.first_name,
+        )
 
     if not await has_questions_available(user):
         quota = await get_quota(user)
@@ -250,7 +267,15 @@ async def receive_answer(message: Message, state: FSMContext, bot: Bot) -> None:
     await message.answer(
         f"📝 <i>Heard:</i> {transcript[:400] or '(nothing recognised)'}"
     )
-    await message.answer(format_feedback(feedback, index + 1, total))
+    example_kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(
+                text="💡 Show example answer",
+                callback_data=f"example:{question_id}",
+            )]
+        ]
+    )
+    await message.answer(format_feedback(feedback, index + 1, total), reply_markup=example_kb)
 
     # Don't auto-advance — let the user decide when they're ready.
     next_index = index + 1
@@ -262,28 +287,38 @@ async def receive_answer(message: Message, state: FSMContext, bot: Bot) -> None:
     await state.update_data(current_index=next_index)
     await state.set_state(InterviewStates.awaiting_next)
     await message.answer(
-        f"({remaining} question{'s' if remaining != 1 else ''} left — or /cancel)",
-        reply_markup=_next_keyboard(),
+        f"({remaining} question{'s' if remaining != 1 else ''} left)"
+        " — /next to continue, /cancel to stop."
     )
 
 
-def _next_keyboard() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
-        inline_keyboard=[[InlineKeyboardButton(text="Next question ➡️", callback_data="next_question")]]
-    )
-
-
-@router.callback_query(F.data == "next_question")
-async def cb_next_question(callback: CallbackQuery, state: FSMContext, bot: Bot) -> None:
-    await callback.answer()
-    await callback.message.edit_reply_markup(reply_markup=None)
+@router.message(InterviewStates.awaiting_next, Command("next"))
+async def cmd_next_question(message: Message, state: FSMContext, bot: Bot) -> None:
     await state.set_state(InterviewStates.awaiting_answer)
-    await _send_current_question(callback.message, state, bot)
+    await _send_current_question(message, state, bot)
 
 
 @router.message(InterviewStates.awaiting_next, F.text)
 async def awaiting_next_text(message: Message) -> None:
-    await message.answer('Tap <b>Next question ➡️</b> in the message above, or /cancel to stop.')
+    await message.answer('Send /next to continue, or /cancel to stop.')
+
+
+@router.callback_query(F.data.startswith("example:"))
+async def cb_example_answer(callback: CallbackQuery, state: FSMContext, bot: Bot) -> None:
+    await callback.answer()
+    await callback.message.edit_reply_markup(reply_markup=None)
+    question_id = int(callback.data.split(":", 1)[1])
+    async with async_session_factory() as db:
+        question = await repo.get_question(db, question_id)
+    data = await state.get_data()
+    async with ChatActionSender.typing(bot=bot, chat_id=callback.message.chat.id):
+        example = await generate_example_answer(
+            position=data.get("position", ""),
+            question=question.text,
+            category=question.category,
+            difficulty=question.difficulty,
+        )
+    await callback.message.answer(f"💡 <b>Example answer:</b>\n\n{example}")
 
 
 @router.callback_query(F.data == "more_questions")
@@ -295,18 +330,20 @@ async def cb_more_questions(callback: CallbackQuery, state: FSMContext, bot: Bot
     vacancy = data.get("vacancy")
     message = callback.message
     user_tg_id = callback.from_user.id
+    _username = callback.from_user.username
+    _first_name = callback.from_user.first_name
 
     await message.answer("🧠 Generating new questions… this takes a few seconds.")
 
     async with async_session_factory() as db:
-        user = await repo.get_or_create_user(db, user_tg_id)
+        user = await repo.get_or_create_user(db, user_tg_id, username=_username, first_name=_first_name)
         already_asked = await repo.get_asked_question_texts(db, user.id, position)
 
     async with ChatActionSender.typing(bot=bot, chat_id=message.chat.id):
         questions = await generate_questions(position, vacancy, exclude=already_asked)
 
     async with async_session_factory() as db:
-        user = await repo.get_or_create_user(db, user_tg_id)
+        user = await repo.get_or_create_user(db, user_tg_id, username=_username, first_name=_first_name)
         session = await repo.create_session(db, user.id, position, vacancy)
         rows = await repo.add_questions(db, session.id, questions)
         question_ids = [r.id for r in rows]
@@ -357,7 +394,11 @@ async def _finish_session(message: Message, state: FSMContext, bot: Bot | None =
     data = await state.get_data()
     async with async_session_factory() as db:
         await repo.end_session(db, data["session_id"])
-        user = await repo.get_or_create_user(db, message.from_user.id)
+        user = await repo.get_or_create_user(
+            db, message.from_user.id,
+            username=message.from_user.username,
+            first_name=message.from_user.first_name,
+        )
         await repo.log_event(db, "session_completed", user_id=user.id,
                              payload={"session_id": data["session_id"],
                                       "score_avg": round(sum(data.get("scores", [1])) / max(len(data.get("scores", [1])), 1), 1)})

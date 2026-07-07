@@ -22,6 +22,8 @@ class User(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     telegram_id: Mapped[int] = mapped_column(BigInteger, unique=True, index=True)
+    username: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    first_name: Mapped[str | None] = mapped_column(String(256), nullable=True)
     # is_subscribed = True means permanent/manual grant (admin override)
     is_subscribed: Mapped[bool] = mapped_column(default=False, server_default="false")
     subscribed_at: Mapped[datetime | None] = mapped_column(
