@@ -1,106 +1,24 @@
-databases:
-  - name: interview-bot-db
-    databaseName: interview_bot
-    user: interview
-    plan: free
-
 services:
-  # Telegram bot (background worker)
-  - type: worker
-    name: interview-bot
-    plan: free
-    runtime: docker
-    dockerfilePath: ./Dockerfile
-    dockerCommand: python -m bot.main
-    envVars:
-      - key: BOT_TOKEN
-        sync: false          # you enter this manually in the Render dashboard
-      - key: OPENAI_API_KEY
-        sync: false
-      - key: QUESTION_MODEL
-        value: gpt-4o
-      - key: FEEDBACK_MODEL
-        value: gpt-4o-mini
-      - key: TTS_MODEL
-        value: tts-1
-      - key: TTS_VOICE
-        value: onyx
-      - key: STT_MODEL
-        value: whisper-1
-      - key: POSTGRES_HOST
-        fromDatabase:
-          name: interview-bot-db
-          property: host
-      - key: POSTGRES_PORT
-        fromDatabase:
-          name: interview-bot-db
-          property: port
-      - key: POSTGRES_USER
-        fromDatabase:
-          name: interview-bot-db
-          property: user
-      - key: POSTGRES_PASSWORD
-        fromDatabase:
-          name: interview-bot-db
-          property: password
-      - key: POSTGRES_DB
-        fromDatabase:
-          name: interview-bot-db
-          property: database
-      - key: REDIS_HOST
-        fromService:
-          name: interview-redis
-          type: redis
-          property: host
-      - key: REDIS_PORT
-        fromService:
-          name: interview-redis
-          type: redis
-          property: port
-      - key: QUESTIONS_PER_SESSION
-        value: "10"
-      - key: SESSIONS_PER_DAY
-        value: "3"
-      - key: FREE_QUESTIONS_LIMIT
-        value: "10"
-      - key: MAX_ANSWER_SECONDS
-        value: "180"
-
-  # Admin panel (web service)
+  # Admin panel — connects to Hetzner Postgres via POSTGRES_HOST env var
   - type: web
     name: interview-admin
     plan: free
     runtime: docker
     dockerfilePath: ./Dockerfile
     dockerCommand: fastapi run admin/app.py --host 0.0.0.0 --port $PORT
+    healthCheckPath: /
     envVars:
       - key: ADMIN_USER
-        sync: false          # you enter this manually in the Render dashboard
+        sync: false
       - key: ADMIN_PASSWORD
         sync: false
       - key: POSTGRES_HOST
-        fromDatabase:
-          name: interview-bot-db
-          property: host
+        sync: false   # set to your Hetzner server public IP
       - key: POSTGRES_PORT
-        fromDatabase:
-          name: interview-bot-db
-          property: port
+        value: "5432"
       - key: POSTGRES_USER
-        fromDatabase:
-          name: interview-bot-db
-          property: user
+        sync: false
       - key: POSTGRES_PASSWORD
-        fromDatabase:
-          name: interview-bot-db
-          property: password
+        sync: false
       - key: POSTGRES_DB
-        fromDatabase:
-          name: interview-bot-db
-          property: database
-
-  # Redis (for aiogram FSM state)
-  - type: redis
-    name: interview-redis
-    plan: free
-    ipAllowList: []          # internal only
+        sync: false

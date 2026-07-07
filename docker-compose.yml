@@ -20,6 +20,8 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-interview_bot}
     volumes:
       - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"   # exposed so Render admin panel can connect
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-interview}"]
       interval: 5s
