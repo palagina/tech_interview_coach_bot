@@ -39,6 +39,11 @@ def require_auth(credentials: HTTPBasicCredentials = Depends(security)):
         )
 
 
+@app.get("/health")
+async def health():
+    return {"status": "ok"}
+
+
 @app.get("/", response_class=HTMLResponse)
 async def dashboard(request: Request, _=Depends(require_auth)):
     stats = await dashboard_stats()
