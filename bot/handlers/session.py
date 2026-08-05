@@ -1,12 +1,18 @@
 from aiogram import Bot, F, Router
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
-from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.types import (
+    BufferedInputFile,
+    CallbackQuery,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Message,
+)
 from aiogram.utils.chat_action import ChatActionSender
 
 from bot.config import get_settings
-from bot.db.engine import async_session_factory
 from bot.db import repository as repo
+from bot.db.engine import async_session_factory
 from bot.handlers.formatting import format_feedback, format_summary
 from bot.handlers.states import InterviewStates
 from bot.logging_config import get_logger
@@ -24,6 +30,7 @@ router = Router()
 @router.message(CommandStart())
 async def cmd_start(message: Message, state: FSMContext) -> None:
     from sqlalchemy import select as sa_select
+
     from bot.db.models import Session as SessionModel
     async with async_session_factory() as db:
         user = await repo.get_or_create_user(
@@ -336,14 +343,18 @@ async def cb_more_questions(callback: CallbackQuery, state: FSMContext, bot: Bot
     await message.answer("🧠 Generating new questions… this takes a few seconds.")
 
     async with async_session_factory() as db:
-        user = await repo.get_or_create_user(db, user_tg_id, username=_username, first_name=_first_name)
+        user = await repo.get_or_create_user(
+            db, user_tg_id, username=_username, first_name=_first_name
+        )
         already_asked = await repo.get_asked_question_texts(db, user.id, position)
 
     async with ChatActionSender.typing(bot=bot, chat_id=message.chat.id):
         questions = await generate_questions(position, vacancy, exclude=already_asked)
 
     async with async_session_factory() as db:
-        user = await repo.get_or_create_user(db, user_tg_id, username=_username, first_name=_first_name)
+        user = await repo.get_or_create_user(
+            db, user_tg_id, username=_username, first_name=_first_name
+        )
         session = await repo.create_session(db, user.id, position, vacancy)
         rows = await repo.add_questions(db, session.id, questions)
         question_ids = [r.id for r in rows]
@@ -399,9 +410,11 @@ async def _finish_session(message: Message, state: FSMContext, bot: Bot | None =
             username=message.from_user.username,
             first_name=message.from_user.first_name,
         )
+        _scores = data.get("scores", [1])
+        _score_avg = round(sum(_scores) / max(len(_scores), 1), 1)
         await repo.log_event(db, "session_completed", user_id=user.id,
                              payload={"session_id": data["session_id"],
-                                      "score_avg": round(sum(data.get("scores", [1])) / max(len(data.get("scores", [1])), 1), 1)})
+                                      "score_avg": _score_avg})
 
     await message.answer(
         format_summary(data["position"], data.get("scores", []), data.get("categories", {}))

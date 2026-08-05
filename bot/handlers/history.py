@@ -1,12 +1,12 @@
-from datetime import UTC, timezone
+from datetime import UTC
 from html import escape
 
 from aiogram import Router
 from aiogram.filters import Command
 from aiogram.types import Message
 
-from bot.db.engine import async_session_factory
 from bot.db import repository as repo
+from bot.db.engine import async_session_factory
 
 router = Router()
 
@@ -92,7 +92,11 @@ async def cmd_stats(message: Message) -> None:
         first_avg = sum(first_half) / len(first_half)
         second_avg = sum(second_half) / len(second_half)
         delta = second_avg - first_avg
-        direction = "📈 improving" if delta > 0.3 else "📉 declining" if delta < -0.3 else "➡️ steady"
+        direction = (
+            "📈 improving" if delta > 0.3
+            else "📉 declining" if delta < -0.3
+            else "➡️ steady"
+        )
         lines.append(f"\nOverall trajectory: {direction} ({delta:+.1f} pts)")
 
     await message.answer("\n".join(lines))
