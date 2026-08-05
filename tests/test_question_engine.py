@@ -39,7 +39,7 @@ async def test_generate_questions_returns_list():
     response = _make_openai_response({"questions": questions})
 
     with _patch_create(return_value=response):
-        result = await generate_questions("Python Engineer", None)
+        result = await generate_questions("Python Engineer", None, n=10)
 
     assert isinstance(result, list)
     assert len(result) == 10
