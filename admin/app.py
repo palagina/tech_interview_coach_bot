@@ -9,7 +9,11 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.templating import Jinja2Templates
 
 from bot.db.engine import init_db
+from bot.security import assert_secure_secrets
 from admin.queries import dashboard_stats, event_counts, list_users, recent_events, user_detail
+
+# Fail fast at import time if admin/DB secrets are unset or weak.
+assert_secure_secrets(require_admin=True)
 
 ADMIN_USER = os.environ.get("ADMIN_USER", "admin")
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "changeme")

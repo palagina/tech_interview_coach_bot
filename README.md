@@ -120,6 +120,7 @@ ssh root@95.217.185.216 "bash -s" < scripts/setup_server.sh
 ssh root@95.217.185.216 "nano /home/deploy/interview-bot/.env"
 # Fill in: BOT_TOKEN, OPENAI_API_KEY, ADMIN_PASSWORD, POSTGRES_PASSWORD
 # Keep:    POSTGRES_HOST=postgres, REDIS_HOST=redis  (Docker service names)
+# Keep:    POSTGRES_BIND_HOST=127.0.0.1 (never expose Postgres publicly)
 
 # Start everything
 ssh root@95.217.185.216 "cd /home/deploy/interview-bot && \
@@ -149,6 +150,23 @@ Required GitHub secrets (repo → Settings → Secrets → Actions):
 ```bash
 git add -A && git commit -m "your message" && git push
 # GitHub Actions handles the rest — watch progress under the Actions tab
+```
+
+### PostgreSQL security hardening (important)
+
+- PostgreSQL must not be exposed on a public interface.
+- In this project, [docker-compose.yml](docker-compose.yml) binds DB to `127.0.0.1` by default.
+- Keep `POSTGRES_BIND_HOST=127.0.0.1` on the server.
+- If remote DB administration is needed, use SSH tunneling or VPN, not a public `5432` port.
+
+Useful checks on the server:
+
+```bash
+# Should show 127.0.0.1:5432 (or no host binding), never 0.0.0.0:5432
+sudo ss -lntp | grep 5432
+
+# If UFW is enabled, make sure 5432 is denied publicly
+sudo ufw status
 ```
 
 ### Admin panel

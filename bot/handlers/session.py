@@ -264,9 +264,9 @@ async def receive_answer(message: Message, state: FSMContext, bot: Bot) -> None:
     categories.setdefault(category, []).append(score)
     await state.update_data(scores=scores, categories=categories)
 
-    await message.answer(
-        f"📝 <i>Heard:</i> {transcript[:400] or '(nothing recognised)'}"
-    )
+    from html import escape as _html_escape
+    heard = _html_escape(transcript[:400]) or "(nothing recognised)"
+    await message.answer(f"📝 <i>Heard:</i> {heard}")
     example_kb = InlineKeyboardMarkup(
         inline_keyboard=[
             [InlineKeyboardButton(

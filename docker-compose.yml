@@ -21,7 +21,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     ports:
-      - "5432:5432"   # exposed so Render admin panel can connect
+      - "${POSTGRES_BIND_HOST:-127.0.0.1}:5432:5432"   # local-only bind; not reachable from the Internet
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-interview}"]
       interval: 5s

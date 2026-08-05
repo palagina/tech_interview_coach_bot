@@ -13,7 +13,7 @@ services:
       - key: ADMIN_PASSWORD
         sync: false
       - key: POSTGRES_HOST
-        sync: false   # set to your Hetzner server public IP
+        sync: false   # use a private/VPN endpoint only; do not expose 5432 publicly
       - key: POSTGRES_PORT
         value: "5432"
       - key: POSTGRES_USER

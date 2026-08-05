@@ -10,6 +10,7 @@ from bot.config import get_settings
 from bot.db.engine import init_db
 from bot.handlers import router
 from bot.logging_config import configure_logging, get_logger
+from bot.security import assert_secure_secrets
 from bot.services.notifications import run_notification_loop
 
 log = get_logger(__name__)
@@ -30,6 +31,7 @@ _COMMANDS = [
 
 async def main() -> None:
     configure_logging()
+    assert_secure_secrets()
     settings = get_settings()
 
     await init_db()
