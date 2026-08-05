@@ -1,7 +1,7 @@
 from aiogram import Router
 
-from bot.handlers.session import router as session_router
 from bot.handlers.history import router as history_router
+from bot.handlers.session import router as session_router
 from bot.handlers.subscription import router as subscription_router
 
 router = Router()

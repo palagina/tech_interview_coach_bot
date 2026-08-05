@@ -7,8 +7,8 @@ import asyncio
 
 from aiogram import Bot
 
-from bot.db.engine import async_session_factory
 from bot.db import repository as repo
+from bot.db.engine import async_session_factory
 from bot.logging_config import get_logger
 from bot.services.quota import FREE_WEEKLY
 

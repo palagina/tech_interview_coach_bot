@@ -6,7 +6,6 @@ All functions return plain dicts/lists — no ORM objects cross the boundary.
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot.db.engine import async_session_factory
 from bot.db.models import Answer, BotEvent, Question, Session, User

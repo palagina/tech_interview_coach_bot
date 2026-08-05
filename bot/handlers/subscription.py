@@ -2,8 +2,8 @@ from aiogram import Router
 from aiogram.filters import Command
 from aiogram.types import Message
 
-from bot.db.engine import async_session_factory
 from bot.db import repository as repo
+from bot.db.engine import async_session_factory
 from bot.services.quota import FREE_WEEKLY, PRO_MONTHLY, WELCOME_POOL, get_quota
 
 router = Router()
@@ -25,7 +25,7 @@ async def cmd_quota(message: Message) -> None:
     tier = "⭐ Pro subscriber" if quota.is_subscribed else "🆓 Free"
 
     lines = [
-        f"<b>📊 Your question quota</b>",
+        "<b>📊 Your question quota</b>",
         f"Tier: {tier}",
         "",
         quota.summary(),
