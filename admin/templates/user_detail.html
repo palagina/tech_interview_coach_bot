@@ -4,7 +4,11 @@
 <div class="d-flex align-items-center gap-3 mb-4">
   <a href="/users" class="btn btn-sm btn-outline-secondary">← Back</a>
   <h4 class="mb-0">
-    User <span class="font-monospace">{{ user.telegram_id }}</span>
+    {% if user.first_name %}{{ user.first_name }}{% else %}User{% endif %}
+    {% if user.username %}
+      <a href="https://t.me/{{ user.username }}" target="_blank" class="text-decoration-none text-muted fs-6">@{{ user.username }}</a>
+    {% endif %}
+    <span class="font-monospace text-muted fs-6 ms-2">{{ user.telegram_id }}</span>
     {% if user.is_subscribed %}
       <span class="badge bg-success ms-2">⭐ Pro</span>
     {% else %}
@@ -44,6 +48,43 @@
     </div>
   </div>
   {% endif %}
+</div>
+
+<div class="card shadow-sm border-0 mb-4">
+  <div class="card-header bg-white fw-semibold">Quota controls</div>
+  <div class="card-body">
+    <form method="post" action="/users/{{ user.id }}/quota"
+          class="row g-2 align-items-end mb-3">
+      <div class="col-auto">
+        <label class="form-label small text-muted mb-1" for="bonus_questions">
+          Bonus questions (added to per-period allowance)
+        </label>
+        <input type="number" min="0" step="1" name="bonus_questions" id="bonus_questions"
+               class="form-control form-control-sm" style="width:9rem"
+               value="{{ user.bonus_questions or 0 }}">
+      </div>
+      <div class="col-auto">
+        <button type="submit" class="btn btn-sm btn-primary">Save quota</button>
+      </div>
+    </form>
+    <div class="d-flex gap-2">
+      {% if user.is_subscribed %}
+        <form method="post" action="/users/{{ user.id }}/subscription">
+          <input type="hidden" name="action" value="revoke">
+          <button type="submit" class="btn btn-sm btn-outline-danger">Revoke Pro</button>
+        </form>
+      {% else %}
+        <form method="post" action="/users/{{ user.id }}/subscription">
+          <input type="hidden" name="action" value="grant">
+          <button type="submit" class="btn btn-sm btn-outline-success">Grant Pro</button>
+        </form>
+      {% endif %}
+    </div>
+    <div class="text-muted small mt-2">
+      Free users get 3 questions/week, Pro users 100/month (plus the one-time welcome pool).
+      Bonus questions are added on top of the per-period allowance.
+    </div>
+  </div>
 </div>
 
 {% for s in user.sessions %}

@@ -24,8 +24,8 @@ Return ONLY valid JSON with this exact shape:
 }}
 
 Rules:
-- Mix categories: ~3 technical/domain, 2 algorithms/data-structures,
-  2 system-design, 2 behavioural, 1 English-communication check.
+- Mix categories across technical/domain, algorithms/data-structures,
+  system-design, behavioural, and English-communication.
 - difficulty is one of: easy, medium, hard.
 - Questions must be answerable verbally in 1-2 minutes.
 - Exactly {n} questions."""
@@ -73,9 +73,9 @@ _FALLBACK = [
 
 
 async def generate_questions(
-    position: str, vacancy: str | None, exclude: list[str] | None = None
+    position: str, vacancy: str | None, exclude: list[str] | None = None, n: int | None = None
 ) -> list[dict]:
-    n = _settings.questions_per_session
+    n = n or _settings.questions_per_session
     try:
         response = await get_client().chat.completions.create(
             model=_settings.question_model,

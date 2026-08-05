@@ -1,14 +1,15 @@
 from html import escape
 
 
-def format_feedback(feedback: dict, index: int, total: int) -> str:
+def format_feedback(feedback: dict, index: int, total: int | None = None) -> str:
     score = feedback.get("score", 0)
     clarity = feedback.get("english_clarity", 0)
     strengths = feedback.get("strengths", [])
     gaps = feedback.get("gaps", [])
     hint = feedback.get("ideal_answer_hint", "")
 
-    lines = [f"<b>Feedback — question {index}/{total}</b>"]
+    header = f"question {index}" if total is None else f"question {index}/{total}"
+    lines = [f"<b>Feedback — {header}</b>"]
     lines.append(f"⭐ Score: <b>{score}/10</b>   🗣 English clarity: <b>{clarity}/10</b>")
 
     if strengths:

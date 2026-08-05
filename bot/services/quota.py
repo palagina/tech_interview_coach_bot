@@ -31,6 +31,7 @@ class QuotaStatus:
     is_subscribed: bool
     total_answered: int
     period_answered: int     # answered in the current rolling window
+    bonus: int = 0           # admin-granted extra questions added to the period limit
 
     @property
     def available(self) -> int:
@@ -38,7 +39,8 @@ class QuotaStatus:
 
     @property
     def period_limit(self) -> int:
-        return PRO_MONTHLY if self.is_subscribed else FREE_WEEKLY
+        base = PRO_MONTHLY if self.is_subscribed else FREE_WEEKLY
+        return base + self.bonus
 
     @property
     def period_label(self) -> str:
@@ -72,6 +74,9 @@ async def get_quota(user: User) -> QuotaStatus:
             period_answered = await repo.count_weekly_answers(db, user.id)
             period_limit = FREE_WEEKLY
 
+    bonus = user.bonus_questions or 0
+    period_limit += bonus
+
     welcome_remaining = max(0, WELCOME_POOL - total)
 
     # Period quota only counts questions beyond the welcome pool.
@@ -85,6 +90,7 @@ async def get_quota(user: User) -> QuotaStatus:
         is_subscribed=user.is_subscribed,
         total_answered=total,
         period_answered=period_answered,
+        bonus=bonus,
     )
 
 

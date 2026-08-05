@@ -58,10 +58,18 @@ async def create_session(
 async def add_questions(
     db: AsyncSession, session_id: int, questions: list[dict]
 ) -> list[Question]:
+    # Continue numbering after any questions already in this session, so batches
+    # topped up mid-session keep a correct, monotonic order_index.
+    existing = await db.execute(
+        select(func.count())
+        .select_from(Question)
+        .where(Question.session_id == session_id)
+    )
+    offset = existing.scalar_one()
     rows = [
         Question(
             session_id=session_id,
-            order_index=i,
+            order_index=offset + i,
             category=q.get("category", "general"),
             difficulty=q.get("difficulty", "medium"),
             text=q["question"],
@@ -95,6 +103,23 @@ async def save_answer(
     feedback: dict,
     score: int,
 ) -> Answer:
+    """Insert an answer for a question, or update it in place on a retry.
+
+    Question↔Answer is one-to-one and quota is counted by answer rows, so a
+    re-attempt must overwrite the existing answer rather than create a new one.
+    """
+    existing = (
+        await db.execute(select(Answer).where(Answer.question_id == question_id))
+    ).scalar_one_or_none()
+    if existing is not None:
+        existing.transcript = transcript
+        existing.feedback = feedback
+        existing.score = score
+        existing.answered_at = datetime.now(UTC)
+        await db.commit()
+        await db.refresh(existing)
+        return existing
+
     answer = Answer(
         question_id=question_id,
         transcript=transcript,
@@ -227,6 +252,13 @@ async def revoke_subscription(db: AsyncSession, user_id: int) -> None:
     user = await db.get(User, user_id)
     if user is not None:
         user.is_subscribed = False
+        await db.commit()
+
+
+async def set_bonus_questions(db: AsyncSession, user_id: int, value: int) -> None:
+    user = await db.get(User, user_id)
+    if user is not None:
+        user.bonus_questions = max(0, value)
         await db.commit()
 
 

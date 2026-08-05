@@ -26,6 +26,9 @@ log = get_logger(__name__)
 settings = get_settings()
 router = Router()
 
+# Maximum answer attempts allowed per question. Retries do not consume quota.
+MAX_ATTEMPTS = 3
+
 
 @router.message(CommandStart())
 async def cmd_start(message: Message, state: FSMContext) -> None:
@@ -81,6 +84,7 @@ async def cmd_help(message: Message) -> None:
         "<b>Commands</b>\n"
         "/start — new session\n"
         "/next — go to the next question\n"
+        "/retry — re-answer the current question (up to 3 attempts)\n"
         "/skip — skip vacancy or current question\n"
         "/repeat — replay the current question\n"
         "/newrole — switch to a different position\n"
@@ -162,46 +166,89 @@ async def _begin_session(
     )
     await state.set_state(InterviewStates.awaiting_answer)
     await message.answer(
-        f"Ready! I'll ask you <b>{len(question_ids)}</b> questions. "
-        "Listen and reply by voice. 🎙"
+        "Ready! Listen to each question and reply by voice. 🎙"
     )
     await _send_current_question(message, state, bot)
 
 
-async def _send_current_question(
-    message: Message, state: FSMContext, bot: Bot
-) -> None:
+async def _append_new_batch(message: Message, state: FSMContext, bot: Bot) -> list[int]:
+    """Generate the next batch of questions and append them to the current
+    session, invisibly to the user. Returns the extended question_ids list."""
     data = await state.get_data()
-    index = data["current_index"]
-    question_ids = data["question_ids"]
-    question_id = question_ids[index]
+    position = data["position"]
+    vacancy = data.get("vacancy")
+    session_id = data["session_id"]
 
-    # --- Quota check ---
     async with async_session_factory() as db:
         user = await repo.get_or_create_user(
             db, message.from_user.id,
             username=message.from_user.username,
             first_name=message.from_user.first_name,
         )
+        already_asked = await repo.get_asked_question_texts(db, user.id, position)
 
-    if not await has_questions_available(user):
-        quota = await get_quota(user)
+    async with ChatActionSender.record_voice(bot=bot, chat_id=message.chat.id):
+        questions = await generate_questions(position, vacancy, exclude=already_asked)
+
+    async with async_session_factory() as db:
+        rows = await repo.add_questions(db, session_id, questions)
+        new_ids = [r.id for r in rows]
+
+    question_ids = data["question_ids"] + new_ids
+    await state.update_data(question_ids=question_ids)
+    return question_ids
+
+
+async def _send_current_question(
+    message: Message, state: FSMContext, bot: Bot, check_quota: bool = True
+) -> None:
+    data = await state.get_data()
+    index = data["current_index"]
+    question_ids = data["question_ids"]
+
+    # --- Quota check (skipped on retries — the question is already paid for) ---
+    if check_quota:
         async with async_session_factory() as db:
-            await repo.increment_paywall_hit(db, user.id)
-            await repo.log_event(db, "paywall_hit", user_id=user.id)
-        await message.answer(
-            "⛔ <b>You've used all your available questions.</b>\n\n"
-            + quota.summary()
-            + "\n\nUpgrade to Pro for <b>100 questions/month</b> → /subscribe"
-        )
-        await state.clear()
-        return
+            user = await repo.get_or_create_user(
+                db, message.from_user.id,
+                username=message.from_user.username,
+                first_name=message.from_user.first_name,
+            )
+
+        if not await has_questions_available(user):
+            quota = await get_quota(user)
+            async with async_session_factory() as db:
+                await repo.increment_paywall_hit(db, user.id)
+                await repo.log_event(db, "paywall_hit", user_id=user.id)
+                await repo.end_session(db, data["session_id"])
+            # Wrap up what they did this run before the paywall.
+            scores = data.get("scores", [])
+            if scores:
+                await message.answer(
+                    format_summary(
+                        data["position"], scores, data.get("categories", {})
+                    )
+                )
+            await message.answer(
+                "⛔ <b>You've used all your available questions.</b>\n\n"
+                + quota.summary()
+                + "\n\nUpgrade to Pro for <b>100 questions/month</b> → /subscribe"
+            )
+            await state.clear()
+            return
+
+    # Top up the batch invisibly once the user reaches the end of the prepared
+    # questions, so the flow feels continuous.
+    if index >= len(question_ids):
+        question_ids = await _append_new_batch(message, state, bot)
+
+    question_id = question_ids[index]
 
     async with async_session_factory() as db:
         question = await repo.get_question(db, question_id)
         cached_file_id = question.audio_file_id
 
-    caption = f"🎙 <b>Question {index + 1}/{len(question_ids)}</b>"
+    caption = f"🎙 <b>Question {index + 1}</b>"
 
     async with ChatActionSender.record_voice(bot=bot, chat_id=message.chat.id):
         if cached_file_id:
@@ -242,7 +289,6 @@ async def receive_answer(message: Message, state: FSMContext, bot: Bot) -> None:
     index = data["current_index"]
     question_ids = data["question_ids"]
     question_id = question_ids[index]
-    total = len(question_ids)
 
     async with ChatActionSender.typing(bot=bot, chat_id=message.chat.id):
         file = await bot.get_file(message.voice.file_id)
@@ -264,12 +310,31 @@ async def receive_answer(message: Message, state: FSMContext, bot: Bot) -> None:
             await repo.save_answer(db, question_id, transcript, feedback, score)
             category = question.category
 
-    # Track running stats in FSM.
+    # Track attempts + running stats in FSM. A retry re-answers the same
+    # question (same index), so overwrite the previous score instead of adding
+    # a new one — keeps the session average and quota accounting correct.
+    prev_index = data.get("answered_index")
+    is_retry = prev_index == index
+    attempts = (data.get("attempts", 0) + 1) if is_retry else 1
+
     scores = data.get("scores", [])
-    scores.append(score)
     categories = data.get("categories", {})
-    categories.setdefault(category, []).append(score)
-    await state.update_data(scores=scores, categories=categories)
+    cat_list = categories.setdefault(category, [])
+    if is_retry and scores:
+        scores[-1] = score
+        if cat_list:
+            cat_list[-1] = score
+        else:
+            cat_list.append(score)
+    else:
+        scores.append(score)
+        cat_list.append(score)
+    await state.update_data(
+        scores=scores,
+        categories=categories,
+        answered_index=index,
+        attempts=attempts,
+    )
 
     from html import escape as _html_escape
     heard = _html_escape(transcript[:400]) or "(nothing recognised)"
@@ -282,32 +347,62 @@ async def receive_answer(message: Message, state: FSMContext, bot: Bot) -> None:
             )]
         ]
     )
-    await message.answer(format_feedback(feedback, index + 1, total), reply_markup=example_kb)
+    await message.answer(format_feedback(feedback, index + 1), reply_markup=example_kb)
 
-    # Don't auto-advance — let the user decide when they're ready.
-    next_index = index + 1
-    if next_index >= len(question_ids):
-        await _finish_session(message, state, bot)
-        return
-
-    remaining = len(question_ids) - next_index
-    await state.update_data(current_index=next_index)
+    # Don't auto-advance. Offer a retry (up to MAX_ATTEMPTS) or moving on to a
+    # seamless next question. Totals are hidden so the flow feels continuous.
     await state.set_state(InterviewStates.awaiting_next)
+
+    if attempts >= MAX_ATTEMPTS:
+        await message.answer(
+            f"That was attempt {attempts}/{MAX_ATTEMPTS}. "
+            "▶️ /next to continue, /cancel to stop."
+        )
+    else:
+        tries_left = MAX_ATTEMPTS - attempts
+        await message.answer(
+            f"Attempt {attempts}/{MAX_ATTEMPTS}. "
+            f"🔁 /retry to answer again ({tries_left} left), "
+            "▶️ /next to continue."
+        )
+
+
+@router.message(InterviewStates.awaiting_next, Command("retry"))
+async def cmd_retry_question(message: Message, state: FSMContext, bot: Bot) -> None:
+    data = await state.get_data()
+    attempts = data.get("attempts", 0)
+    if attempts >= MAX_ATTEMPTS:
+        await message.answer(
+            f"You've used all {MAX_ATTEMPTS} attempts for this question. "
+            "▶️ Send /next to continue."
+        )
+        return
+    await state.set_state(InterviewStates.awaiting_answer)
     await message.answer(
-        f"({remaining} question{'s' if remaining != 1 else ''} left)"
-        " — /next to continue, /cancel to stop."
+        f"Attempt {attempts + 1}/{MAX_ATTEMPTS} — reply with a new voice message. 🔁"
     )
+    await _send_current_question(message, state, bot, check_quota=False)
 
 
 @router.message(InterviewStates.awaiting_next, Command("next"))
 async def cmd_next_question(message: Message, state: FSMContext, bot: Bot) -> None:
+    data = await state.get_data()
+    next_index = data["current_index"] + 1
+    await state.update_data(current_index=next_index)
     await state.set_state(InterviewStates.awaiting_answer)
+    # _send_current_question tops up the batch invisibly and enforces the paywall.
     await _send_current_question(message, state, bot)
 
 
 @router.message(InterviewStates.awaiting_next, F.text)
-async def awaiting_next_text(message: Message) -> None:
-    await message.answer('Send /next to continue, or /cancel to stop.')
+async def awaiting_next_text(message: Message, state: FSMContext) -> None:
+    data = await state.get_data()
+    if data.get("attempts", 0) >= MAX_ATTEMPTS:
+        await message.answer("Send /next to continue, or /cancel to stop.")
+    else:
+        await message.answer(
+            "Send /retry to answer again, /next to continue, or /cancel to stop."
+        )
 
 
 @router.callback_query(F.data.startswith("example:"))
@@ -389,15 +484,10 @@ async def _advance(message: Message, state: FSMContext, bot: Bot) -> None:
     """Used only by /skip — jumps straight to the next question."""
     data = await state.get_data()
     index = data["current_index"] + 1
-    question_ids = data["question_ids"]
-
-    if index >= len(question_ids):
-        await _finish_session(message, state, bot)
-        return
-
     await state.update_data(current_index=index)
     await state.set_state(InterviewStates.awaiting_answer)
     await message.answer("Moving on! 🎙")
+    # _send_current_question tops up the batch invisibly and enforces the paywall.
     await _send_current_question(message, state, bot)
 
 

@@ -32,7 +32,9 @@ class Settings(BaseSettings):
     redis_port: int = Field(default=6379, alias="REDIS_PORT")
 
     # App behaviour
-    questions_per_session: int = Field(default=10, alias="QUESTIONS_PER_SESSION")
+    # Number of questions generated per batch. Batches are topped up invisibly
+    # so the user experiences one continuous flow of questions until the paywall.
+    questions_per_session: int = Field(default=5, alias="QUESTIONS_PER_SESSION")
     max_answer_seconds: int = Field(default=180, alias="MAX_ANSWER_SECONDS")
     sessions_per_day: int = Field(default=3, alias="SESSIONS_PER_DAY")
     free_questions_limit: int = Field(default=10, alias="FREE_QUESTIONS_LIMIT")

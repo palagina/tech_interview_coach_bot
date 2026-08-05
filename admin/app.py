@@ -3,13 +3,14 @@ import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException, Request, status
-from fastapi.responses import HTMLResponse
+from fastapi import Depends, FastAPI, Form, HTTPException, Request, status
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.templating import Jinja2Templates
 
 from admin.queries import dashboard_stats, event_counts, list_users, recent_events, user_detail
-from bot.db.engine import init_db
+from bot.db import repository as repo
+from bot.db.engine import async_session_factory, init_db
 from bot.security import assert_secure_secrets
 
 # Fail fast at import time if admin/DB secrets are unset or weak.
@@ -72,3 +73,28 @@ async def user_page(user_id: int, request: Request, _=Depends(require_auth)):
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     return templates.TemplateResponse(request, "user_detail.html", {"user": user})
+
+
+@app.post("/users/{user_id}/quota")
+async def update_quota(
+    user_id: int,
+    bonus_questions: int = Form(...),
+    _=Depends(require_auth),
+):
+    async with async_session_factory() as db:
+        await repo.set_bonus_questions(db, user_id, bonus_questions)
+    return RedirectResponse(url=f"/users/{user_id}", status_code=status.HTTP_303_SEE_OTHER)
+
+
+@app.post("/users/{user_id}/subscription")
+async def update_subscription(
+    user_id: int,
+    action: str = Form(...),
+    _=Depends(require_auth),
+):
+    async with async_session_factory() as db:
+        if action == "grant":
+            await repo.grant_subscription(db, user_id)
+        elif action == "revoke":
+            await repo.revoke_subscription(db, user_id)
+    return RedirectResponse(url=f"/users/{user_id}", status_code=status.HTTP_303_SEE_OTHER)

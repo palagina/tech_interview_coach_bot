@@ -46,6 +46,8 @@ async def list_users(limit: int = 200) -> list[dict]:
             select(
                 User.id,
                 User.telegram_id,
+                User.username,
+                User.first_name,
                 User.is_subscribed,
                 User.subscribed_at,
                 User.paywall_hit_count,
@@ -65,6 +67,8 @@ async def list_users(limit: int = 200) -> list[dict]:
             {
                 "id": r.id,
                 "telegram_id": r.telegram_id,
+                "username": r.username,
+                "first_name": r.first_name,
                 "is_subscribed": r.is_subscribed,
                 "subscribed_at": r.subscribed_at,
                 "paywall_hit_count": r.paywall_hit_count,
@@ -127,9 +131,12 @@ async def user_detail(user_id: int) -> dict | None:
         return {
             "id": user.id,
             "telegram_id": user.telegram_id,
+            "username": user.username,
+            "first_name": user.first_name,
             "is_subscribed": user.is_subscribed,
             "subscribed_at": user.subscribed_at,
             "paywall_hit_count": user.paywall_hit_count,
+            "bonus_questions": user.bonus_questions,
             "created_at": user.created_at,
             "sessions": sessions,
         }

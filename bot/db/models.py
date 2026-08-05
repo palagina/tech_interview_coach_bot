@@ -33,6 +33,8 @@ class User(Base):
         DateTime(timezone=True), nullable=True
     )
     paywall_hit_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Manual admin grant of extra questions added to the user's per-period allowance.
+    bonus_questions: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
