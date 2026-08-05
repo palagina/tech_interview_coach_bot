@@ -12,6 +12,19 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  admin:
+    build: .
+    command: fastapi run admin/app.py --host 0.0.0.0 --port 8080
+    env_file: .env
+    environment:
+      POSTGRES_HOST: postgres
+    ports:
+      - "${ADMIN_BIND_HOST:-127.0.0.1}:8080:8080"   # local-only bind; reach via SSH tunnel, not public
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
   postgres:
     image: postgres:16-alpine
     environment:
