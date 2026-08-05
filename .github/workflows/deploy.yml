@@ -33,6 +33,7 @@ jobs:
           script: |
             set -e
             cd /home/deploy/interview-bot
+            find .git -name "*.lock" -delete
             git pull origin main
             docker compose build --pull
             docker compose up -d
