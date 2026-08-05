@@ -54,15 +54,16 @@ async def dashboard(request: Request, _=Depends(require_auth)):
     counts = await event_counts()
     events = await recent_events(limit=30)
     return templates.TemplateResponse(
+        request,
         "dashboard.html",
-        {"request": request, "stats": stats, "event_counts": counts, "events": events},
+        {"stats": stats, "event_counts": counts, "events": events},
     )
 
 
 @app.get("/users", response_class=HTMLResponse)
 async def users_list(request: Request, _=Depends(require_auth)):
     users = await list_users()
-    return templates.TemplateResponse("users.html", {"request": request, "users": users})
+    return templates.TemplateResponse(request, "users.html", {"users": users})
 
 
 @app.get("/users/{user_id}", response_class=HTMLResponse)
@@ -70,4 +71,4 @@ async def user_page(user_id: int, request: Request, _=Depends(require_auth)):
     user = await user_detail(user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    return templates.TemplateResponse("user_detail.html", {"request": request, "user": user})
+    return templates.TemplateResponse(request, "user_detail.html", {"user": user})
