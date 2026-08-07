@@ -1,4 +1,5 @@
 from aiogram import Bot, F, Router
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import (
@@ -199,6 +200,44 @@ async def _append_new_batch(message: Message, state: FSMContext, bot: Bot) -> li
     return question_ids
 
 
+async def _deliver_question_audio(
+    message: Message,
+    bot: Bot,
+    question,
+    question_id: int,
+    caption: str,
+) -> None:
+    """Send the question as a Telegram voice message.
+
+    Telegram Premium users can restrict who is allowed to send them voice
+    messages. When that privacy setting is enabled, the API rejects sendVoice
+    with VOICE_MESSAGES_FORBIDDEN, so the user never receives the question. In
+    that case we fall back to a regular audio file, which is not affected by the
+    voice-message privacy setting.
+    """
+    cached_file_id = question.audio_file_id
+    async with ChatActionSender.record_voice(bot=bot, chat_id=message.chat.id):
+        try:
+            if cached_file_id:
+                await message.answer_voice(cached_file_id, caption=caption)
+            else:
+                audio = await synthesize_voice(question.text)
+                sent = await message.answer_voice(
+                    BufferedInputFile(audio, filename="question.ogg"), caption=caption
+                )
+                if sent.voice:
+                    async with async_session_factory() as db:
+                        await repo.set_question_audio(db, question_id, sent.voice.file_id)
+        except TelegramBadRequest as exc:
+            if "VOICE_MESSAGES_FORBIDDEN" not in str(exc):
+                raise
+            log.info("voice_forbidden_audio_fallback", question_id=question_id)
+            audio = await synthesize_voice(question.text)
+            await message.answer_audio(
+                BufferedInputFile(audio, filename="question.ogg"), caption=caption
+            )
+
+
 async def _send_current_question(
     message: Message, state: FSMContext, bot: Bot, check_quota: bool = True
 ) -> None:
@@ -232,9 +271,10 @@ async def _send_current_question(
             await message.answer(
                 "⛔ <b>You've used all your available questions.</b>\n\n"
                 + quota.summary()
-                + "\n\nUpgrade to Pro for <b>100 questions/month</b> → /subscribe"
+                + "\n\nUpgrade to Pro for <b>100 questions/month</b> → /subscribe\n\n"
+                "<i>Once your upgrade is active, send /next to keep going.</i>"
             )
-            await state.clear()
+            await state.set_state(InterviewStates.paywalled)
             return
 
     # Top up the batch invisibly once the user reaches the end of the prepared
@@ -246,21 +286,10 @@ async def _send_current_question(
 
     async with async_session_factory() as db:
         question = await repo.get_question(db, question_id)
-        cached_file_id = question.audio_file_id
 
     caption = f"🎙 <b>Question {index + 1}</b>"
 
-    async with ChatActionSender.record_voice(bot=bot, chat_id=message.chat.id):
-        if cached_file_id:
-            await message.answer_voice(cached_file_id, caption=caption)
-        else:
-            audio = await synthesize_voice(question.text)
-            sent = await message.answer_voice(
-                BufferedInputFile(audio, filename="question.ogg"), caption=caption
-            )
-            if sent.voice:
-                async with async_session_factory() as db:
-                    await repo.set_question_audio(db, question_id, sent.voice.file_id)
+    await _deliver_question_audio(message, bot, question, question_id, caption)
 
     await message.answer("Reply with a voice message when you're ready. 🎤")
 
@@ -403,6 +432,49 @@ async def awaiting_next_text(message: Message, state: FSMContext) -> None:
         await message.answer(
             "Send /retry to answer again, /next to continue, or /cancel to stop."
         )
+
+
+async def _resume_from_paywall(message: Message, state: FSMContext, bot: Bot) -> None:
+    """Re-check quota after a paywall and continue if the user can now proceed.
+
+    A user parked in the ``paywalled`` state may have been upgraded to Pro or
+    granted bonus questions from the admin panel. On their next action we
+    re-check the quota and, if questions are available again, start a fresh
+    batch for the same position so they continue seamlessly.
+    """
+    async with async_session_factory() as db:
+        user = await repo.get_or_create_user(
+            db, message.from_user.id,
+            username=message.from_user.username,
+            first_name=message.from_user.first_name,
+        )
+
+    if not await has_questions_available(user):
+        quota = await get_quota(user)
+        await message.answer(
+            "You don't have any questions available yet.\n\n"
+            + quota.summary()
+            + "\n\nUpgrade with /subscribe, then send /next."
+        )
+        return
+
+    await message.answer("✅ You're all set — let's continue! 🎙")
+    await _begin_session(message, state, bot, vacancy=None)
+
+
+@router.message(InterviewStates.paywalled, Command("next"))
+async def cmd_paywall_continue(message: Message, state: FSMContext, bot: Bot) -> None:
+    await _resume_from_paywall(message, state, bot)
+
+
+@router.message(InterviewStates.paywalled, F.voice)
+async def paywall_voice(message: Message, state: FSMContext, bot: Bot) -> None:
+    await _resume_from_paywall(message, state, bot)
+
+
+@router.message(InterviewStates.paywalled, F.text & ~F.text.startswith("/"))
+async def paywall_text(message: Message, state: FSMContext, bot: Bot) -> None:
+    await _resume_from_paywall(message, state, bot)
 
 
 @router.callback_query(F.data.startswith("example:"))

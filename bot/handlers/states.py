@@ -6,3 +6,4 @@ class InterviewStates(StatesGroup):
     waiting_vacancy = State()
     awaiting_answer = State()
     awaiting_next = State()
+    paywalled = State()
