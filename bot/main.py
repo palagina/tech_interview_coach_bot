@@ -51,6 +51,23 @@ async def main() -> None:
     await bot.set_my_commands(_COMMANDS)
     log.info("bot_commands_set", count=len(_COMMANDS))
 
+    # Profile texts shown on the bot's info page. Best-effort — a transient
+    # Telegram error here should not stop the bot from starting.
+    try:
+        await bot.set_my_short_description(
+            "AI mock interview coach. Practice by voice, get instant feedback. "
+            "https://techinterviewcoach.net/"
+        )
+        await bot.set_my_description(
+            "Practice technical interviews by speaking out loud. Get instant AI "
+            "feedback, a score out of 10, and the ideal answer — right here in "
+            "Telegram.\n\n"
+            "🌐 Website: https://techinterviewcoach.net/\n"
+            "Send /start to begin or /help for how it works."
+        )
+    except Exception:  # noqa: BLE001
+        log.warning("bot_profile_update_failed", exc_info=True)
+
     log.info("bot_starting")
     try:
         await bot.delete_webhook(drop_pending_updates=True)

@@ -41,7 +41,9 @@ EMPTY_COOLDOWN_SECONDS = 15
 
 
 @router.message(CommandStart())
-async def cmd_start(message: Message, state: FSMContext, command: CommandObject) -> None:
+async def cmd_start(
+    message: Message, state: FSMContext, command: CommandObject, bot: Bot
+) -> None:
     from sqlalchemy import select as sa_select
 
     from bot.db.models import Session as SessionModel
@@ -73,13 +75,30 @@ async def cmd_start(message: Message, state: FSMContext, command: CommandObject)
         )
         return
 
+    # Resume an interview already in progress instead of wiping it. Users often
+    # press /start expecting to pick up where they left off.
+    current_state = await state.get_state()
+    data = await state.get_data()
+    if data.get("session_id") and current_state in (
+        InterviewStates.awaiting_answer.state,
+        InterviewStates.awaiting_next.state,
+    ):
+        await message.answer(
+            "▶️ <b>Resuming your interview.</b>\n"
+            "Send /newrole to start a different position instead."
+        )
+        if current_state == InterviewStates.awaiting_answer.state:
+            await _send_current_question(message, state, bot)
+        else:
+            await message.answer("Send /next for your next question. 👉")
+        return
+
     async with async_session_factory() as db:
         user = await repo.get_or_create_user(
             db, message.from_user.id,
             username=message.from_user.username,
             first_name=message.from_user.first_name,
         )
-        used = await repo.count_sessions_today(db, user.id)
         # Log new_user event on their very first session ever
         total_sessions = (
             await db.execute(
@@ -88,13 +107,6 @@ async def cmd_start(message: Message, state: FSMContext, command: CommandObject)
         ).scalars().all()
         if len(total_sessions) == 0:
             await repo.log_event(db, "new_user", user_id=user.id)
-
-    if used >= settings.sessions_per_day:
-        await message.answer(
-            "You've reached today's practice limit "
-            f"({settings.sessions_per_day} sessions). Come back tomorrow! 👋"
-        )
-        return
 
     await state.clear()
     await state.set_state(InterviewStates.waiting_position)
@@ -141,9 +153,13 @@ async def cmd_help(message: Message) -> None:
     support_kb = InlineKeyboardMarkup(
         inline_keyboard=[
             [InlineKeyboardButton(
+                text="🌐 Visit website",
+                url="https://techinterviewcoach.net/",
+            )],
+            [InlineKeyboardButton(
                 text="🐞 Send feedback / report a bug",
                 callback_data="support:feedback",
-            )]
+            )],
         ]
     )
     await message.answer(
@@ -160,7 +176,8 @@ async def cmd_help(message: Message) -> None:
         "/newrole — switch to a different position\n"
         "/stats — progress chart and trend\n"
         "/subscribe — upgrade to Pro (100 questions/month)\n"
-        "/feedback — send feedback or report a bug",
+        "/feedback — send feedback or report a bug\n\n"
+        "🌐 <b>Website:</b> https://techinterviewcoach.net/",
         reply_markup=support_kb,
     )
 
