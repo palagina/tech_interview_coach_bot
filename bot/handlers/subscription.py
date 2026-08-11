@@ -22,6 +22,46 @@ _MONTHLY_LABEL = "$8.50/month"
 _YEARLY_LABEL = "$75/year"
 
 
+async def send_plan_checkout(
+    message: Message, telegram_id: int, full_name: str, plan: str, username: str | None = None
+) -> None:
+    """Generate a Dodo checkout link for `plan` and send it as a Pay button.
+
+    Shared by the inline plan-picker callback and the website deep-link so the
+    Telegram user id is always attached to the checkout metadata.
+    """
+    if plan == "yearly":
+        product_id = settings.dodo_product_id_yearly
+        label = _YEARLY_LABEL
+    else:
+        product_id = settings.dodo_product_id_monthly
+        label = _MONTHLY_LABEL
+
+    try:
+        url = await create_checkout_url(
+            telegram_id=telegram_id,
+            display_name=full_name or f"User {telegram_id}",
+            product_id=product_id,
+            username=username,
+        )
+    except Exception:
+        log.exception("dodo_checkout_failed", user_id=telegram_id)
+        await message.answer(
+            "❌ Could not generate checkout link. Please try again later."
+        )
+        return
+
+    keyboard = InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text=f"💳 Pay {label}", url=url)]]
+    )
+    await message.answer(
+        f"<b>Pro — {label}</b>\n\n"
+        "Tap the button below to complete your payment securely.\n"
+        "<i>Card, Apple Pay and Google Pay accepted.</i>",
+        reply_markup=keyboard,
+    )
+
+
 @router.message(Command("subscribe"))
 async def cmd_subscribe(message: Message) -> None:
     async with async_session_factory() as db:
@@ -71,36 +111,13 @@ async def cmd_subscribe(message: Message) -> None:
 async def on_plan_selected(callback: CallbackQuery) -> None:
     await callback.answer()
     plan = callback.data.split(":")[1]
-    if plan == "monthly":
-        product_id = settings.dodo_product_id_monthly
-        label = _MONTHLY_LABEL
-    else:
-        product_id = settings.dodo_product_id_yearly
-        label = _YEARLY_LABEL
-
     await callback.message.edit_text("⏳ Generating secure checkout link…")
-
-    try:
-        url = await create_checkout_url(
-            telegram_id=callback.from_user.id,
-            display_name=callback.from_user.full_name or f"User {callback.from_user.id}",
-            product_id=product_id,
-        )
-    except Exception:
-        log.exception("dodo_checkout_failed", user_id=callback.from_user.id)
-        await callback.message.edit_text(
-            "❌ Could not generate checkout link. Please try again later."
-        )
-        return
-
-    keyboard = InlineKeyboardMarkup(
-        inline_keyboard=[[InlineKeyboardButton(text=f"💳 Pay {label}", url=url)]]
-    )
-    await callback.message.edit_text(
-        f"<b>Pro — {label}</b>\n\n"
-        "Tap the button below to complete your payment securely.\n"
-        "<i>Card, Apple Pay and Google Pay accepted.</i>",
-        reply_markup=keyboard,
+    await send_plan_checkout(
+        callback.message,
+        telegram_id=callback.from_user.id,
+        full_name=callback.from_user.full_name,
+        plan=plan,
+        username=callback.from_user.username,
     )
 
 

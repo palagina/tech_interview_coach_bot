@@ -14,12 +14,29 @@ settings = get_settings()
 
 app = FastAPI()
 
+# Events that activate/extend Pro access.
+_GRANT_EVENTS = ("subscription.active", "subscription.renewed")
+# Events that end access or indicate a problem the user should hear about.
+_CANCEL_EVENTS = ("subscription.cancelled", "subscription.expired")
+_FAILED_EVENTS = ("subscription.failed", "subscription.on_hold", "payment.failed")
+
 
 def _plan_days(product_id: str) -> int:
     """Return subscription days based on Dodo product ID."""
     if product_id == settings.dodo_product_id_yearly:
         return 365
     return 30  # monthly fallback
+
+
+async def _notify(telegram_id: int, text: str) -> None:
+    """Best-effort Telegram DM to the user."""
+    try:
+        from aiogram import Bot
+
+        async with Bot(token=settings.bot_token) as bot:
+            await bot.send_message(telegram_id, text, parse_mode="HTML")
+    except Exception:
+        log.exception("dodo_webhook_notify_failed", telegram_id=telegram_id)
 
 
 @app.get("/health")
@@ -42,8 +59,8 @@ async def webhook_dodo(request: Request) -> dict:
     event = json.loads(raw_body)
     event_type: str = event.get("type", "")
 
-    # Only act on subscription lifecycle events.
-    if event_type not in ("subscription.active", "subscription.renewed"):
+    handled = _GRANT_EVENTS + _CANCEL_EVENTS + _FAILED_EVENTS
+    if event_type not in handled:
         return {"ok": True}
 
     data: dict = event.get("data", {})
@@ -57,7 +74,6 @@ async def webhook_dodo(request: Request) -> dict:
         return {"ok": True}
 
     telegram_id = int(telegram_user_id_str)
-    days = _plan_days(product_id)
 
     async with async_session_factory() as db:
         user = await repo.get_user_by_telegram_id(db, telegram_id)
@@ -65,40 +81,86 @@ async def webhook_dodo(request: Request) -> dict:
             log.warning("dodo_webhook_unknown_user", telegram_id=telegram_id)
             return {"ok": True}
 
-        await repo.grant_subscription(db, user.id, days=days)
-        await repo.log_event(
-            db,
-            "subscription_activated",
-            user_id=user.id,
-            payload={
-                "event_type": event_type,
-                "product_id": product_id,
-                "subscription_id": subscription_id,
-            },
-        )
-
-    log.info(
-        "subscription_activated",
-        telegram_id=telegram_id,
-        days=days,
-        event_type=event_type,
-    )
-
-    # Send a Telegram message to tell the user their Pro is live.
-    try:
-        from aiogram import Bot
-
-        plan_label = "30-day" if days == 30 else "1-year"
-        async with Bot(token=settings.bot_token) as bot:
-            await bot.send_message(
+        if event_type in _GRANT_EVENTS:
+            days = _plan_days(product_id)
+            await repo.grant_subscription(db, user.id, days=days)
+            await repo.log_event(
+                db,
+                "subscription_activated",
+                user_id=user.id,
+                payload={
+                    "event_type": event_type,
+                    "product_id": product_id,
+                    "subscription_id": subscription_id,
+                },
+            )
+            log.info(
+                "subscription_activated",
+                telegram_id=telegram_id,
+                days=days,
+                event_type=event_type,
+            )
+            plan_label = "30-day" if days == 30 else "1-year"
+            await _notify(
                 telegram_id,
-                f"✅ <b>Payment confirmed — welcome to Pro!</b>\n\n"
+                "✅ <b>Payment confirmed — welcome to Pro!</b>\n\n"
                 f"Your {plan_label} Pro subscription is now active.\n"
                 f"You have <b>{PRO_MONTHLY} questions</b> available.\n\n"
                 "Send /next to keep practising, or /start a new session.",
-                parse_mode="HTML",
             )
-    except Exception:
-        log.exception("dodo_webhook_notify_failed", telegram_id=telegram_id)
+
+        elif event_type in _CANCEL_EVENTS:
+            await repo.revoke_subscription(db, user.id)
+            await repo.log_event(
+                db,
+                "subscription_ended",
+                user_id=user.id,
+                payload={
+                    "event_type": event_type,
+                    "product_id": product_id,
+                    "subscription_id": subscription_id,
+                },
+            )
+            log.info(
+                "subscription_ended", telegram_id=telegram_id, event_type=event_type
+            )
+            if event_type == "subscription.expired":
+                await _notify(
+                    telegram_id,
+                    "⌛ <b>Your Pro subscription has expired.</b>\n\n"
+                    "You're back on the free plan. Renew anytime with /subscribe "
+                    "to get 100 questions/month again.",
+                )
+            else:
+                await _notify(
+                    telegram_id,
+                    "🚫 <b>Your Pro subscription was cancelled.</b>\n\n"
+                    "You're back on the free plan. You can re-subscribe anytime "
+                    "with /subscribe.",
+                )
+
+        else:  # _FAILED_EVENTS
+            await repo.log_event(
+                db,
+                "subscription_payment_failed",
+                user_id=user.id,
+                payload={
+                    "event_type": event_type,
+                    "product_id": product_id,
+                    "subscription_id": subscription_id,
+                },
+            )
+            log.warning(
+                "subscription_payment_failed",
+                telegram_id=telegram_id,
+                event_type=event_type,
+            )
+            await _notify(
+                telegram_id,
+                "⚠️ <b>Your payment didn't go through.</b>\n\n"
+                "Your Pro subscription could not be activated. No charge was made.\n"
+                "Please try again with /subscribe, or use a different payment method.",
+            )
 
     return {"ok": True}
+

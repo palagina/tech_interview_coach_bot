@@ -2,7 +2,7 @@ import time
 
 from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.filters import Command, CommandStart
+from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import (
     BufferedInputFile,
@@ -41,10 +41,28 @@ EMPTY_COOLDOWN_SECONDS = 15
 
 
 @router.message(CommandStart())
-async def cmd_start(message: Message, state: FSMContext) -> None:
+async def cmd_start(message: Message, state: FSMContext, command: CommandObject) -> None:
     from sqlalchemy import select as sa_select
 
     from bot.db.models import Session as SessionModel
+
+    # Website deep-links: t.me/<bot>?start=pro_monthly / pro_yearly jump the
+    # user straight to a Dodo checkout with their Telegram id attached so the
+    # webhook can match the payment back to their account.
+    payload = (command.args or "").strip()
+    if payload in ("pro_monthly", "pro_yearly"):
+        from bot.handlers.subscription import send_plan_checkout
+
+        plan = "monthly" if payload == "pro_monthly" else "yearly"
+        await send_plan_checkout(
+            message,
+            telegram_id=message.from_user.id,
+            full_name=message.from_user.full_name,
+            plan=plan,
+            username=message.from_user.username,
+        )
+        return
+
     async with async_session_factory() as db:
         user = await repo.get_or_create_user(
             db, message.from_user.id,
