@@ -20,6 +20,7 @@ _COMMANDS = [
     BotCommand(command="start", description="Start a new interview session"),
     BotCommand(command="newrole", description="Switch to a different position"),
     BotCommand(command="skip", description="Skip the current question"),
+    BotCommand(command="quota", description="Your plan and questions remaining"),
     BotCommand(command="subscribe", description="Upgrade to Pro (100 questions/month)"),
     BotCommand(command="stats", description="Progress chart and trend"),
     BotCommand(command="feedback", description="Send feedback or report a bug"),

@@ -1,11 +1,13 @@
 import json
 
 from fastapi import FastAPI, HTTPException, Request
+from sqlalchemy import select
 from standardwebhooks import Webhook
 
 from bot.config import get_settings
 from bot.db import repository as repo
 from bot.db.engine import async_session_factory
+from bot.db.models import BotEvent
 from bot.logging_config import get_logger
 from bot.services.quota import PRO_MONTHLY
 
@@ -63,6 +65,7 @@ async def webhook_dodo(request: Request) -> dict:
     if event_type not in handled:
         return {"ok": True}
 
+    event_id: str = event.get("id", "") or headers.get("webhook-id", "")
     data: dict = event.get("data", {})
     metadata: dict = data.get("metadata") or {}
     telegram_user_id_str: str | None = metadata.get("telegram_user_id")
@@ -83,12 +86,26 @@ async def webhook_dodo(request: Request) -> dict:
 
         if event_type in _GRANT_EVENTS:
             days = _plan_days(product_id)
+            # Idempotency: skip if this exact Dodo event was already processed.
+            if event_id:
+                dup = await db.execute(
+                    select(BotEvent).where(
+                        BotEvent.payload["dodo_event_id"].as_string() == event_id
+                    ).limit(1)
+                )
+                already = dup.scalar_one_or_none()
+            else:
+                already = None
+            if already:
+                log.info("dodo_webhook_duplicate_skipped", event_id=event_id)
+                return {"ok": True}
             await repo.grant_subscription(db, user.id, days=days)
             await repo.log_event(
                 db,
                 "subscription_activated",
                 user_id=user.id,
                 payload={
+                    "dodo_event_id": event_id,
                     "event_type": event_type,
                     "product_id": product_id,
                     "subscription_id": subscription_id,

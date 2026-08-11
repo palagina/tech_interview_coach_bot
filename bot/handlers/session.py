@@ -88,17 +88,42 @@ async def cmd_start(message: Message, state: FSMContext, command: CommandObject)
 
     await state.clear()
     await state.set_state(InterviewStates.waiting_position)
+    quota = await get_quota(user)
+    if quota.is_subscribed:
+        plan_line = "⭐ <b>Your plan: Pro</b> — 100 questions/month"
+    elif quota.welcome_remaining > 0:
+        plan_line = (
+            f"🎁 <b>Your plan: Free</b> — "
+            f"{quota.welcome_remaining} welcome question"
+            f"{'s' if quota.welcome_remaining != 1 else ''} + 3/week after"
+        )
+    else:
+        n, lim = quota.period_remaining, quota.period_limit
+        plan_line = f"🆓 <b>Your plan: Free</b> — {n}/{lim} questions this week"
     await message.answer(
         "👋 <b>Welcome to your interview coach!</b>\n\n"
         "I'll ask you interview questions as voice messages. You reply by voice, "
         "and I'll give you feedback on your answers and English.\n\n"
-        "🎁 <b>You start with 5 free questions.</b> After that:\n"
-        "• 🆓 Free: 3 questions/week\n"
-        "• ⭐ Pro: 100 questions/month — /subscribe\n\n"
-        "Your answers are saved so questions never repeat.\n\n"
+        f"{plan_line}\n\n"
         "<b>What position are you preparing for?</b>\n"
         "e.g. <i>Senior Python Backend Engineer</i>"
     )
+
+
+@router.message(Command("quota"))
+async def cmd_quota(message: Message) -> None:
+    async with async_session_factory() as db:
+        user = await repo.get_or_create_user(
+            db, message.from_user.id,
+            username=message.from_user.username,
+            first_name=message.from_user.first_name,
+        )
+    quota = await get_quota(user)
+    kb = None
+    if not quota.is_subscribed:
+        from bot.handlers.subscription import plan_picker_keyboard
+        kb = plan_picker_keyboard()
+    await message.answer(quota.summary(), reply_markup=kb)
 
 
 @router.message(Command("help"))

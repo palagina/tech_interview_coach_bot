@@ -101,6 +101,35 @@ async def update_subscription(
             await repo.grant_subscription(db, user_id)
         elif action == "revoke":
             await repo.revoke_subscription(db, user_id)
+            # Also cancel the Dodo subscription so it doesn't auto-renew and
+            # re-grant Pro.  We retrieve the subscription_id from the last
+            # subscription_activated event payload (stored by the webhook).
+            settings = get_settings()
+            if settings.dodo_api_key:
+                last_evt = await repo.get_last_event(db, user_id, "subscription_activated")
+                sub_id = (
+                    (last_evt.payload or {}).get("subscription_id")
+                    if last_evt
+                    else None
+                )
+                if sub_id:
+                    try:
+                        from dodopayments import AsyncDodoPayments
+
+                        async with AsyncDodoPayments(
+                            bearer_token=settings.dodo_api_key,
+                            environment=settings.dodo_mode,
+                        ) as dodo:
+                            await dodo.subscriptions.update(
+                                sub_id,
+                                cancel_at_next_billing_date=True,
+                                cancel_reason="cancelled_by_merchant",
+                            )
+                    except Exception:
+                        import logging
+                        logging.getLogger(__name__).warning(
+                            "admin_dodo_cancel_failed", extra={"sub_id": sub_id}
+                        )
     return RedirectResponse(url=f"/users/{user_id}", status_code=status.HTTP_303_SEE_OTHER)
 
 
