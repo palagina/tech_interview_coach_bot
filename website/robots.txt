@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://YOURDOMAIN.ai/sitemap.xml
+Sitemap: https://techinterviewcoach.net/sitemap.xml
