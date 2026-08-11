@@ -44,10 +44,17 @@
       },
       {
         "@type": "Offer",
-        "name": "Pro",
-        "price": "300",
-        "priceCurrency": "STARS",
-        "description": "100 questions per month via Telegram Stars subscription."
+        "name": "Pro Monthly",
+        "price": "8.50",
+        "priceCurrency": "USD",
+        "description": "100 questions per month."
+      },
+      {
+        "@type": "Offer",
+        "name": "Pro Yearly",
+        "price": "75.00",
+        "priceCurrency": "USD",
+        "description": "100 questions per month, billed yearly. Save 26%."
       }
     ]
   }
@@ -341,9 +348,9 @@
     #pricing { padding: 100px 0; }
     .pricing-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
       gap: 24px;
-      max-width: 700px;
+      max-width: 900px;
       margin: 0 auto;
     }
     .plan-card {
@@ -628,26 +635,43 @@
         <a href="https://t.me/TechInterviewCoach_bot" class="btn-plan btn-plan-free" rel="noopener" target="_blank">Start for free</a>
       </div>
 
-      <!-- Pro -->
+      <!-- Pro Monthly -->
       <div class="plan-card pro">
         <div class="plan-badge">Most popular</div>
-        <p class="plan-name">Pro</p>
-        <p class="plan-price">100★ <sub>/ 30 days</sub></p>
-        <p class="plan-desc">One-time payment via Telegram Stars.</p>
+        <p class="plan-name">Pro &mdash; Monthly</p>
+        <p class="plan-price">$8.50 <sub>/ month</sub></p>
+        <p class="plan-desc">Pay month to month. Cancel anytime.</p>
         <ul class="plan-features">
           <li>100 questions per month</li>
           <li>Everything in Free</li>
           <li>Ideal for active interview prep</li>
-          <li>Priority AI processing</li>
-          <li>Auto-renews monthly</li>
+          <li>Cancel anytime — no forms</li>
+          <li>Credit card, Apple Pay, Google Pay</li>
           <li>Supports independent development 🙏</li>
         </ul>
-        <a href="https://t.me/TechInterviewCoach_bot" class="btn-plan btn-plan-pro" rel="noopener" target="_blank">Get Pro for 30 days ↗</a>
+        <a href="https://t.me/TechInterviewCoach_bot" class="btn-plan btn-plan-pro" rel="noopener" target="_blank">Get Pro Monthly ↗</a>
+      </div>
+
+      <!-- Pro Yearly -->
+      <div class="plan-card" style="border-color: rgba(16,185,129,0.5); background: linear-gradient(160deg, #0d1b2e 0%, #0d2b1e 100%);">
+        <div class="plan-badge" style="background: #10b981;">Save 26%</div>
+        <p class="plan-name">Pro &mdash; Yearly</p>
+        <p class="plan-price">$75 <sub>/ year</sub></p>
+        <p class="plan-desc">Best value. Equivalent to $6.25/month.</p>
+        <ul class="plan-features">
+          <li>100 questions per month</li>
+          <li>Everything in Free</li>
+          <li>2 months free vs monthly</li>
+          <li>One payment, full year access</li>
+          <li>Credit card, Apple Pay, Google Pay</li>
+          <li>Supports independent development 🙏</li>
+        </ul>
+        <a href="https://t.me/TechInterviewCoach_bot" class="btn-plan" style="background:#10b981; color:#fff;" rel="noopener" target="_blank">Get Pro Yearly ↗</a>
       </div>
 
     </div>
     <p style="color:var(--dim); font-size:0.8rem; margin-top:20px;">
-      300 Telegram Stars ≈ $6 USD. Purchase Stars directly in Telegram.
+      Secure checkout powered by Dodo Payments. Card, Apple Pay &amp; Google Pay accepted.
     </p>
   </div>
 </section>
@@ -721,11 +745,9 @@
       <details>
         <summary>How do I upgrade to Pro?</summary>
         <div class="faq-answer">
-          Send <code>/subscribe</code> inside the bot. A secure Telegram Stars payment prompt appears.
-          Stars are Telegram's built-in digital currency and can be purchased directly inside the Telegram
-          app with a credit card, Apple Pay, Google Pay, or crypto.
-          The subscription renews monthly and can be cancelled any time from
-          Telegram Settings → My Stars → Subscriptions.
+          Send <code>/subscribe</code> inside the bot. You will see a secure checkout link.
+          Tap it to open the payment page, enter your card details (or use Apple Pay / Google Pay),
+          and your Pro access activates within seconds. Monthly and yearly plans are available.
         </div>
       </details>
 
@@ -750,9 +772,10 @@
       <details>
         <summary>How do I cancel my Pro subscription?</summary>
         <div class="faq-answer">
-          Go to Telegram Settings → My Stars → Subscriptions and tap Cancel.
-          Your Pro access stays active until the end of the current billing period.
-          No forms, no support tickets, no questions asked.
+          For monthly subscribers: cancel anytime by contacting us at
+          <a href="mailto:info@techinterviewcoach.net" style="color:var(--accent)">info@techinterviewcoach.net</a>
+          or through your payment confirmation email. Your access stays active until the end of the
+          current billing period. No forms, no questions asked.
         </div>
       </details>
 
