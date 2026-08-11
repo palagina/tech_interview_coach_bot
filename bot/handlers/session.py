@@ -138,8 +138,7 @@ def _paywall_text(quota) -> str:
     return (
         "⛔ <b>You've used all your available questions.</b>\n\n"
         + quota.summary()
-        + "\n\nUpgrade to Pro for <b>100 questions/month</b> → /subscribe\n\n"
-        "<i>Once your upgrade is active, send /next to keep going.</i>"
+        + "\n\n<i>Once your upgrade is active, send /next to keep going.</i>"
     )
 
 
@@ -314,9 +313,15 @@ async def _send_current_question(
             balance_line = f"\n🎁 {n} free question{'s' if n != 1 else ''} left"
         else:
             n = quota.period_remaining
+            reset_suffix = ""
+            if quota.period_resets_at and n < quota.period_limit:
+                reset_suffix = (
+                    " · resets "
+                    + quota.period_resets_at.strftime("%-d %b %H:%M UTC")
+                )
             balance_line = (
                 f"\n🎟 {n} question{'s' if n != 1 else ''} left this "
-                f"{quota.period_label}"
+                f"{quota.period_label}{reset_suffix}"
             )
 
     # Top up the batch invisibly once the user reaches the end of the prepared
@@ -680,7 +685,7 @@ async def _finish_session(message: Message, state: FSMContext, bot: Bot | None =
     await message.answer("What would you like to do next?", reply_markup=keyboard)
 
 
-@router.message(InterviewStates.awaiting_answer)
+@router.message(InterviewStates.awaiting_answer, ~F.text.startswith("/"))
 async def expect_voice(message: Message) -> None:
     await message.answer(
         "Please reply with a <b>voice message</b> 🎤 (or /skip)."

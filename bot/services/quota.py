@@ -10,8 +10,8 @@ Pro subscribers
   - After that: 100 questions per rolling 30-day window
 """
 
-from dataclasses import dataclass
-from datetime import UTC, datetime
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 
 from bot.config import get_settings
 from bot.db import repository as repo
@@ -45,6 +45,8 @@ class QuotaStatus:
     total_answered: int
     period_answered: int     # answered in the current rolling window
     bonus: int = 0           # admin-granted extra questions added to the period limit
+    # when the oldest answer leaves the window
+    period_resets_at: datetime | None = field(default=None)
 
     @property
     def available(self) -> int:
@@ -66,10 +68,14 @@ class QuotaStatus:
                 f"🎁 Welcome pool: <b>{self.welcome_remaining}</b> question"
                 f"{'s' if self.welcome_remaining != 1 else ''} remaining"
             )
-        lines.append(
+        period_line = (
             f"📅 This {self.period_label}: "
             f"<b>{self.period_remaining}/{self.period_limit}</b> questions remaining"
         )
+        if self.period_resets_at and self.period_remaining < self.period_limit:
+            reset_str = self.period_resets_at.strftime("%-d %b at %H:%M UTC")
+            period_line += f" · resets <i>{reset_str}</i>"
+        lines.append(period_line)
         if not self.is_subscribed:
             lines.append(
                 f"\n<i>Upgrade to Pro for {PRO_MONTHLY} questions/month — /subscribe</i>"
@@ -79,6 +85,7 @@ class QuotaStatus:
 
 async def get_quota(user: User) -> QuotaStatus:
     subscribed = is_pro(user)
+    window_days = 30 if subscribed else 7
     async with async_session_factory() as db:
         total = await repo.count_total_answers(db, user.id)
         if subscribed:
@@ -87,6 +94,7 @@ async def get_quota(user: User) -> QuotaStatus:
         else:
             period_answered = await repo.count_weekly_answers(db, user.id)
             period_limit = FREE_WEEKLY
+        oldest = await repo.oldest_answer_in_window(db, user.id, window_days)
 
     bonus = user.bonus_questions or 0
     period_limit += bonus
@@ -98,6 +106,9 @@ async def get_quota(user: User) -> QuotaStatus:
     period_post = min(period_answered, post_welcome)
     period_remaining = max(0, period_limit - period_post)
 
+    # When will the oldest answer in the window fall out? That's the reset moment.
+    period_resets_at = (oldest + timedelta(days=window_days)) if oldest else None
+
     return QuotaStatus(
         welcome_remaining=welcome_remaining,
         period_remaining=period_remaining,
@@ -105,6 +116,7 @@ async def get_quota(user: User) -> QuotaStatus:
         total_answered=total,
         period_answered=period_answered,
         bonus=bonus,
+        period_resets_at=period_resets_at,
     )
 
 

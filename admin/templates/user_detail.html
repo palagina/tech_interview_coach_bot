@@ -54,6 +54,45 @@
 </div>
 
 <div class="card shadow-sm border-0 mb-4">
+  <div class="card-header bg-white fw-semibold">📊 Live quota</div>
+  <div class="card-body">
+    <div class="d-flex flex-wrap gap-3 align-items-start">
+      {% if user.quota.welcome_remaining > 0 %}
+      <div class="px-3 py-2 rounded bg-light border text-center">
+        <div class="fw-bold text-success">{{ user.quota.welcome_remaining }}</div>
+        <div class="text-muted small">Welcome pool left</div>
+      </div>
+      {% endif %}
+      <div class="px-3 py-2 rounded bg-light border text-center">
+        <div class="fw-bold {% if user.quota.period_remaining == 0 %}text-danger{% elif user.quota.period_remaining <= 2 %}text-warning{% else %}text-success{% endif %}">
+          {{ user.quota.period_remaining }} / {{ user.quota.period_limit }}
+        </div>
+        <div class="text-muted small">This {{ user.quota.period_label }}</div>
+      </div>
+      <div class="px-3 py-2 rounded bg-light border text-center">
+        <div class="fw-bold">{{ user.quota.total_answered }}</div>
+        <div class="text-muted small">Total answered</div>
+      </div>
+      {% if user.quota.bonus > 0 %}
+      <div class="px-3 py-2 rounded bg-light border text-center">
+        <div class="fw-bold text-primary">+{{ user.quota.bonus }}</div>
+        <div class="text-muted small">Bonus questions</div>
+      </div>
+      {% endif %}
+    </div>
+    {% if user.quota.period_resets_at %}
+    <div class="text-muted small mt-3">
+      🔄 {{ user.quota.period_label | capitalize }} quota resets on
+      <strong>{{ user.quota.period_resets_at.strftime('%d %b %Y at %H:%M UTC') }}</strong>
+      (rolling {{ '7' if user.quota.period_label == 'week' else '30' }}-day window — oldest answer drops off first)
+    </div>
+    {% else %}
+    <div class="text-muted small mt-3">No answers recorded yet — quota window starts on first answer.</div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card shadow-sm border-0 mb-4">
   <div class="card-header bg-white fw-semibold">Quota controls</div>
   <div class="card-body">
     <form method="post" action="/users/{{ user.id }}/quota"

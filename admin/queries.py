@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 
 from bot.db.engine import async_session_factory
 from bot.db.models import Answer, BotEvent, Question, Session, User
+from bot.services.quota import get_quota
 
 
 async def dashboard_stats() -> dict:
@@ -160,6 +161,9 @@ async def user_detail(user_id: int) -> dict | None:
         for p in purchases:
             p["refunded"] = p["charge_id"] in refunded_ids
 
+        # Live quota snapshot for the admin panel.
+        quota = await get_quota(user)
+
         return {
             "id": user.id,
             "telegram_id": user.telegram_id,
@@ -173,6 +177,16 @@ async def user_detail(user_id: int) -> dict | None:
             "created_at": user.created_at,
             "sessions": sessions,
             "payments": purchases,
+            "quota": {
+                "welcome_remaining": quota.welcome_remaining,
+                "period_remaining": quota.period_remaining,
+                "period_limit": quota.period_limit,
+                "period_label": quota.period_label,
+                "period_resets_at": quota.period_resets_at,
+                "is_subscribed": quota.is_subscribed,
+                "total_answered": quota.total_answered,
+                "bonus": quota.bonus,
+            },
         }
 
 

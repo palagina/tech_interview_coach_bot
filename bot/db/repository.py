@@ -228,6 +228,25 @@ async def count_weekly_answers(db: AsyncSession, user_id: int) -> int:
     return result.scalar_one()
 
 
+async def oldest_answer_in_window(
+    db: AsyncSession, user_id: int, days: int
+) -> datetime | None:
+    """Return the answered_at of the earliest answer inside the rolling window.
+
+    This lets callers compute when the oldest answer will fall out of the window
+    (i.e. when the quota resets): oldest_answer_in_window + timedelta(days=days).
+    Returns None if no answers exist in the window.
+    """
+    since = datetime.now(UTC) - timedelta(days=days)
+    result = await db.execute(
+        select(func.min(Answer.answered_at))
+        .join(Question, Answer.question_id == Question.id)
+        .join(Session, Question.session_id == Session.id)
+        .where(Session.user_id == user_id, Answer.answered_at >= since)
+    )
+    return result.scalar_one_or_none()
+
+
 async def count_monthly_answers(db: AsyncSession, user_id: int) -> int:
     """Questions answered in the last 30 days (rolling window)."""
     since = datetime.now(UTC) - timedelta(days=30)

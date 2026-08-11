@@ -1,5 +1,3 @@
-from datetime import UTC, datetime
-
 from aiogram import Bot, F, Router
 from aiogram.filters import Command
 from aiogram.types import (
@@ -22,9 +20,6 @@ router = Router()
 
 # Payload prefix used to identify our Pro invoices on payment callbacks.
 _PRO_PAYLOAD_PREFIX = "pro"
-
-# Telegram Stars recurring subscriptions must use a 30-day period (2 592 000s).
-_SUBSCRIPTION_PERIOD_SECONDS = 30 * 24 * 60 * 60
 
 
 @router.message(Command("subscribe"))
@@ -50,22 +45,21 @@ async def cmd_subscribe(message: Message, bot: Bot) -> None:
     price = settings.pro_price_stars
 
     # A recurring subscription invoice link. Telegram bills the user every
-    # 30 days automatically until they cancel in their Telegram settings.
+    # One-time Stars payment — grants 30 days of Pro access.
     link = await bot.create_invoice_link(
-        title="Interview Coach Pro",
+        title="Interview Coach Pro — 30 days",
         description=(
-            f"{PRO_MONTHLY} interview questions every month. "
-            "Auto-renews monthly — cancel anytime in Telegram."
+            f"{PRO_MONTHLY} interview questions for 30 days. "
+            "One-time payment via Telegram Stars."
         ),
         payload=f"{_PRO_PAYLOAD_PREFIX}:sub",
         currency="XTR",
-        prices=[LabeledPrice(label="Pro — 1 month", amount=price)],
-        subscription_period=_SUBSCRIPTION_PERIOD_SECONDS,
+        prices=[LabeledPrice(label="Pro — 30 days", amount=price)],
     )
 
     keyboard = InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text=f"⭐ Subscribe — {price}★ / month", url=link)]
+            [InlineKeyboardButton(text=f"⭐ Get Pro — {price}★ for 30 days", url=link)]
         ]
     )
 
@@ -93,32 +87,20 @@ async def on_pre_checkout(query: PreCheckoutQuery) -> None:
 async def on_successful_payment(message: Message) -> None:
     payment = message.successful_payment
 
-    # Recurring subscriptions report the exact next-charge date. Fall back to a
-    # 30-day window for any non-subscription payment.
-    expires_at: datetime | None = None
-    if payment.subscription_expiration_date is not None:
-        expires_at = payment.subscription_expiration_date
-        if expires_at.tzinfo is None:
-            expires_at = expires_at.replace(tzinfo=UTC)
-
+    # One-time payment — always grant pro_period_days (default 30).
     async with async_session_factory() as db:
         user = await repo.get_or_create_user(
             db, message.from_user.id,
             username=message.from_user.username,
             first_name=message.from_user.first_name,
         )
-        if expires_at is not None:
-            await repo.grant_subscription(db, user.id, expires_at=expires_at)
-        else:
-            await repo.grant_subscription(db, user.id, days=settings.pro_period_days)
+        await repo.grant_subscription(db, user.id, days=settings.pro_period_days)
         await repo.log_event(
             db,
             "subscription_purchased",
             user_id=user.id,
             payload={
                 "stars": payment.total_amount,
-                "is_recurring": bool(payment.is_recurring),
-                "is_first_recurring": bool(payment.is_first_recurring),
                 "charge_id": payment.telegram_payment_charge_id,
             },
         )
@@ -127,19 +109,11 @@ async def on_successful_payment(message: Message) -> None:
         "subscription_purchased",
         user_id=user.id,
         stars=payment.total_amount,
-        is_recurring=bool(payment.is_recurring),
-        is_first_recurring=bool(payment.is_first_recurring),
     )
-
-    # Silent auto-renewals: only greet on the first charge, thank on renewals.
-    if payment.is_recurring and not payment.is_first_recurring:
-        await message.answer("🔄 Your Pro subscription renewed — thanks! ⭐")
-        return
 
     await message.answer(
         "✅ <b>Payment received — welcome to Pro!</b> ⭐\n\n"
-        f"You now have <b>{PRO_MONTHLY} questions/month</b>. It auto-renews "
-        "monthly — cancel anytime in Telegram Settings → My Stars.\n\n"
+        f"You now have <b>{PRO_MONTHLY} questions</b> for the next 30 days.\n\n"
         "Send /next to keep practising, or /start a new session."
     )
 
