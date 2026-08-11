@@ -48,5 +48,7 @@ def format_summary(position: str, scores: list[int], categories: dict) -> str:
         lines.append("\n<b>📚 Focus next on</b>")
         lines.extend(f"• {escape(c)}" for c, _ in weak)
 
-    lines.append("\nSend /start to practise again. Great work! 💪")
+    lines.append(
+        "\nSend /next to keep practising, or /start for a new session. Great work! 💪"
+    )
     return "\n".join(lines)

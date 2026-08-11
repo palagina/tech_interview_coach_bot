@@ -75,24 +75,6 @@ async def cmd_start(
         )
         return
 
-    # Resume an interview already in progress instead of wiping it. Users often
-    # press /start expecting to pick up where they left off.
-    current_state = await state.get_state()
-    data = await state.get_data()
-    if data.get("session_id") and current_state in (
-        InterviewStates.awaiting_answer.state,
-        InterviewStates.awaiting_next.state,
-    ):
-        await message.answer(
-            "▶️ <b>Resuming your interview.</b>\n"
-            "Send /newrole to start a different position instead."
-        )
-        if current_state == InterviewStates.awaiting_answer.state:
-            await _send_current_question(message, state, bot)
-        else:
-            await message.answer("Send /next for your next question. 👉")
-        return
-
     async with async_session_factory() as db:
         user = await repo.get_or_create_user(
             db, message.from_user.id,
@@ -167,13 +149,12 @@ async def cmd_help(message: Message) -> None:
         "1. /start a new session\n"
         "2. Tell me the position (and optionally paste the vacancy)\n"
         "3. Listen to each question 🎙 and reply with a voice message\n"
-        "4. Get instant feedback\n\n"
+        "4. Get instant feedback, then /next to keep going\n\n"
         "<b>Commands</b>\n"
-        "/start — new session\n"
-        "/next — go to the next question\n"
+        "/start — start a new session\n"
+        "/next — continue with the next question\n"
         "/retry — re-answer the current question (up to 3 attempts)\n"
         "/skip — skip vacancy or current question\n"
-        "/newrole — switch to a different position\n"
         "/stats — progress chart and trend\n"
         "/subscribe — upgrade to Pro (100 questions/month)\n"
         "/feedback — send feedback or report a bug\n\n"
@@ -710,13 +691,6 @@ async def cb_change_role(callback: CallbackQuery, state: FSMContext) -> None:
     await state.clear()
     await state.set_state(InterviewStates.waiting_position)
     await callback.message.answer("What position would you like to practice for now?")
-
-
-@router.message(Command("newrole"))
-async def cmd_newrole(message: Message, state: FSMContext) -> None:
-    await state.clear()
-    await state.set_state(InterviewStates.waiting_position)
-    await message.answer("What position would you like to practice for?")
 
 
 async def _advance(message: Message, state: FSMContext, bot: Bot) -> None:
