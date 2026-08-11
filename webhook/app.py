@@ -123,7 +123,7 @@ async def webhook_dodo(request: Request) -> dict:
                 "✅ <b>Payment confirmed — welcome to Pro!</b>\n\n"
                 f"Your {plan_label} Pro subscription is now active.\n"
                 f"You have <b>{PRO_MONTHLY} questions</b> available.\n\n"
-                "Send /next to keep practising, or /start a new session.",
+                "Send /start to begin a new session, or /next to continue.",
             )
 
         elif event_type in _CANCEL_EVENTS:
