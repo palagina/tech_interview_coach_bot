@@ -1,5 +1,4 @@
 from datetime import UTC
-from html import escape
 
 from aiogram import Router
 from aiogram.filters import Command
@@ -28,31 +27,6 @@ def _fmt_date(dt) -> str:
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=UTC)
     return dt.strftime("%d %b %Y")
-
-
-@router.message(Command("history"))
-async def cmd_history(message: Message) -> None:
-    async with async_session_factory() as db:
-        user = await repo.get_or_create_user(
-            db, message.from_user.id,
-            username=message.from_user.username,
-            first_name=message.from_user.first_name,
-        )
-        sessions = await repo.get_recent_sessions(db, user.id, limit=10)
-
-    if not sessions:
-        await message.answer(
-            "No completed sessions yet. Send /start to practise! 🎙"
-        )
-        return
-
-    lines = ["<b>📋 Your last sessions</b>\n"]
-    for i, s in enumerate(sessions, 1):
-        date = _fmt_date(s.started_at)
-        pos = escape(s.position[:40])
-        lines.append(f"{i}. <b>{pos}</b> — {date}")
-
-    await message.answer("\n".join(lines))
 
 
 @router.message(Command("stats"))

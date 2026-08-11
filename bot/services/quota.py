@@ -2,15 +2,16 @@
 Quota logic:
 
 Free users
-  - Welcome pool: 10 questions (one-time, lifetime)
+  - Welcome pool: 5 questions (one-time, lifetime)
   - After that: 3 questions per rolling 7-day window
 
 Pro subscribers
-  - Welcome pool: 10 questions (one-time)
+  - Welcome pool: 5 questions (one-time)
   - After that: 100 questions per rolling 30-day window
 """
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from bot.config import get_settings
 from bot.db import repository as repo
@@ -19,9 +20,21 @@ from bot.db.models import User
 
 _settings = get_settings()
 
-WELCOME_POOL = 10
+WELCOME_POOL = 5
 FREE_WEEKLY = 3
 PRO_MONTHLY = 100
+
+
+def is_pro(user: User) -> bool:
+    """Effective Pro status.
+
+    A user is Pro when subscribed and either has no expiry (a permanent/manual
+    admin grant) or the paid subscription has not lapsed yet.
+    """
+    if not user.is_subscribed:
+        return False
+    expires = user.subscription_expires_at
+    return expires is None or expires > datetime.now(UTC)
 
 
 @dataclass
@@ -65,9 +78,10 @@ class QuotaStatus:
 
 
 async def get_quota(user: User) -> QuotaStatus:
+    subscribed = is_pro(user)
     async with async_session_factory() as db:
         total = await repo.count_total_answers(db, user.id)
-        if user.is_subscribed:
+        if subscribed:
             period_answered = await repo.count_monthly_answers(db, user.id)
             period_limit = PRO_MONTHLY
         else:
@@ -87,7 +101,7 @@ async def get_quota(user: User) -> QuotaStatus:
     return QuotaStatus(
         welcome_remaining=welcome_remaining,
         period_remaining=period_remaining,
-        is_subscribed=user.is_subscribed,
+        is_subscribed=subscribed,
         total_answered=total,
         period_answered=period_answered,
         bonus=bonus,

@@ -240,11 +240,30 @@ async def count_monthly_answers(db: AsyncSession, user_id: int) -> int:
     return result.scalar_one()
 
 
-async def grant_subscription(db: AsyncSession, user_id: int) -> None:
+async def grant_subscription(
+    db: AsyncSession,
+    user_id: int,
+    days: int | None = None,
+    expires_at: datetime | None = None,
+) -> None:
+    """Mark a user as Pro.
+
+    - No ``days``/``expires_at``: permanent grant (admin comp).
+    - ``expires_at``: set the expiry to an exact time (recurring Stars renewals
+      report the precise next-charge date).
+    - ``days``: set expiry ``days`` from now, stacking onto any remaining time.
+    """
     user = await db.get(User, user_id)
     if user is not None:
+        now = datetime.now(UTC)
         user.is_subscribed = True
-        user.subscribed_at = datetime.now(UTC)
+        user.subscribed_at = now
+        if expires_at is not None:
+            user.subscription_expires_at = expires_at
+        elif days is not None:
+            current = user.subscription_expires_at
+            base = current if current is not None and current > now else now
+            user.subscription_expires_at = base + timedelta(days=days)
         await db.commit()
 
 

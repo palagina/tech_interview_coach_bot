@@ -7,3 +7,7 @@ class InterviewStates(StatesGroup):
     awaiting_answer = State()
     awaiting_next = State()
     paywalled = State()
+
+
+class SupportStates(StatesGroup):
+    waiting_feedback = State()

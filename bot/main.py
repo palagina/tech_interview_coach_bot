@@ -19,12 +19,11 @@ _COMMANDS = [
     BotCommand(command="start", description="Start a new interview session"),
     BotCommand(command="newrole", description="Switch to a different position"),
     BotCommand(command="skip", description="Skip the current question"),
-    BotCommand(command="repeat", description="Replay the current question"),
     BotCommand(command="cancel", description="Stop the current session"),
     BotCommand(command="quota", description="Check your question balance"),
     BotCommand(command="subscribe", description="Upgrade to Pro (100 questions/month)"),
-    BotCommand(command="history", description="Your last 10 sessions"),
     BotCommand(command="stats", description="Progress chart and trend"),
+    BotCommand(command="feedback", description="Send feedback or report a bug"),
     BotCommand(command="help", description="How to use this bot"),
 ]
 

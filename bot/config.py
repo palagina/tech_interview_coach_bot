@@ -11,6 +11,9 @@ class Settings(BaseSettings):
 
     # Telegram
     bot_token: str = Field(alias="BOT_TOKEN")
+    # Owner/admin Telegram user (or group) id that receives user feedback and
+    # bug reports. Leave unset to only store feedback in the database.
+    admin_chat_id: int | None = Field(default=None, alias="ADMIN_CHAT_ID")
 
     # OpenAI
     openai_api_key: str = Field(alias="OPENAI_API_KEY")
@@ -38,6 +41,10 @@ class Settings(BaseSettings):
     max_answer_seconds: int = Field(default=180, alias="MAX_ANSWER_SECONDS")
     sessions_per_day: int = Field(default=3, alias="SESSIONS_PER_DAY")
     free_questions_limit: int = Field(default=10, alias="FREE_QUESTIONS_LIMIT")
+    # Pro subscription — priced in Telegram Stars (XTR). One purchase grants
+    # `pro_period_days` of Pro access; renewals stack onto any remaining time.
+    pro_price_stars: int = Field(default=300, alias="PRO_PRICE_STARS")
+    pro_period_days: int = Field(default=30, alias="PRO_PERIOD_DAYS")
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
 
     @property

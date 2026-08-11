@@ -65,7 +65,7 @@ async def cmd_start(message: Message, state: FSMContext) -> None:
         "👋 <b>Welcome to your interview coach!</b>\n\n"
         "I'll ask you interview questions as voice messages. You reply by voice, "
         "and I'll give you feedback on your answers and English.\n\n"
-        "🎁 <b>You start with 10 free questions.</b> After that:\n"
+        "🎁 <b>You start with 5 free questions.</b> After that:\n"
         "• 🆓 Free: 3 questions/week\n"
         "• ⭐ Pro: 100 questions/month — /subscribe\n\n"
         "Your answers are saved so questions never repeat.\n\n"
@@ -76,6 +76,14 @@ async def cmd_start(message: Message, state: FSMContext) -> None:
 
 @router.message(Command("help"))
 async def cmd_help(message: Message) -> None:
+    support_kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(
+                text="🐞 Send feedback / report a bug",
+                callback_data="support:feedback",
+            )]
+        ]
+    )
     await message.answer(
         "<b>How it works</b>\n"
         "1. /start a new session\n"
@@ -87,13 +95,13 @@ async def cmd_help(message: Message) -> None:
         "/next — go to the next question\n"
         "/retry — re-answer the current question (up to 3 attempts)\n"
         "/skip — skip vacancy or current question\n"
-        "/repeat — replay the current question\n"
         "/newrole — switch to a different position\n"
         "/cancel — stop the session\n"
-        "/history — your last 10 sessions\n"
         "/stats — progress chart and trend\n"
         "/quota — check your question balance\n"
-        "/subscribe — upgrade to Pro (50 questions/week)"
+        "/subscribe — upgrade to Pro (100 questions/month)\n"
+        "/feedback — send feedback or report a bug",
+        reply_markup=support_kb,
     )
 
 
@@ -294,11 +302,6 @@ async def _send_current_question(
     await message.answer("Reply with a voice message when you're ready. 🎤")
 
 
-@router.message(InterviewStates.awaiting_answer, Command("repeat"))
-async def repeat_question(message: Message, state: FSMContext, bot: Bot) -> None:
-    await _send_current_question(message, state, bot)
-
-
 @router.message(InterviewStates.awaiting_answer, Command("skip"))
 async def skip_question(message: Message, state: FSMContext, bot: Bot) -> None:
     await message.answer("Skipping this one. ⏭")
@@ -310,7 +313,7 @@ async def receive_answer(message: Message, state: FSMContext, bot: Bot) -> None:
     if message.voice.duration > settings.max_answer_seconds:
         await message.answer(
             f"That's a bit long (max {settings.max_answer_seconds}s). "
-            "Please answer more concisely. Try /repeat."
+            "Please answer more concisely."
         )
         return
 
@@ -382,6 +385,11 @@ async def receive_answer(message: Message, state: FSMContext, bot: Bot) -> None:
     # seamless next question. Totals are hidden so the flow feels continuous.
     await state.set_state(InterviewStates.awaiting_next)
 
+    await _send_attempt_prompt(message, attempts)
+
+
+async def _send_attempt_prompt(message: Message, attempts: int) -> None:
+    """Remind the user of their retry/next options after an answer."""
     if attempts >= MAX_ATTEMPTS:
         await message.answer(
             f"That was attempt {attempts}/{MAX_ATTEMPTS}. "
@@ -494,6 +502,11 @@ async def cb_example_answer(callback: CallbackQuery, state: FSMContext, bot: Bot
         )
     await callback.message.answer(f"💡 <b>Example answer:</b>\n\n{example}")
 
+    # Re-show the retry/next options so the user still knows how to proceed,
+    # but only while they're actually parked awaiting the next question.
+    if await state.get_state() == InterviewStates.awaiting_next.state:
+        await _send_attempt_prompt(callback.message, data.get("attempts", 0))
+
 
 @router.callback_query(F.data == "more_questions")
 async def cb_more_questions(callback: CallbackQuery, state: FSMContext, bot: Bot) -> None:
@@ -597,5 +610,5 @@ async def _finish_session(message: Message, state: FSMContext, bot: Bot | None =
 @router.message(InterviewStates.awaiting_answer)
 async def expect_voice(message: Message) -> None:
     await message.answer(
-        "Please reply with a <b>voice message</b> 🎤 (or /skip, /repeat)."
+        "Please reply with a <b>voice message</b> 🎤 (or /skip)."
     )
