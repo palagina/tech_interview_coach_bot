@@ -52,6 +52,20 @@ async def cmd_start(
     # user straight to a Dodo checkout with their Telegram id attached so the
     # webhook can match the payment back to their account.
     payload = (command.args or "").strip()
+
+    # Any non-empty /start payload only ever comes from a link we control
+    # (website buttons, ads), so log it to track click-throughs by source.
+    if payload:
+        async with async_session_factory() as db:
+            referred_user = await repo.get_or_create_user(
+                db, message.from_user.id,
+                username=message.from_user.username,
+                first_name=message.from_user.first_name,
+            )
+            await repo.log_event(
+                db, "website_start", user_id=referred_user.id, payload={"source": payload}
+            )
+
     if payload in ("pro_monthly", "pro_yearly"):
         from bot.handlers.subscription import send_plan_checkout
 
