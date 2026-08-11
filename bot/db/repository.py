@@ -281,6 +281,22 @@ async def set_bonus_questions(db: AsyncSession, user_id: int, value: int) -> Non
         await db.commit()
 
 
+async def set_blocked(db: AsyncSession, user_id: int, blocked: bool) -> None:
+    """Block or unblock a user (admin kill-switch)."""
+    user = await db.get(User, user_id)
+    if user is not None:
+        user.is_blocked = blocked
+        await db.commit()
+
+
+async def get_user_by_telegram_id(
+    db: AsyncSession, telegram_id: int
+) -> User | None:
+    """Read-only lookup by Telegram id (does not create the user)."""
+    result = await db.execute(select(User).where(User.telegram_id == telegram_id))
+    return result.scalar_one_or_none()
+
+
 async def increment_paywall_hit(db: AsyncSession, user_id: int) -> None:
     user = await db.get(User, user_id)
     if user is not None:

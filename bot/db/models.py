@@ -35,6 +35,9 @@ class User(Base):
     paywall_hit_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # Manual admin grant of extra questions added to the user's per-period allowance.
     bonus_questions: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Admin kill-switch: blocked users cannot trigger any bot processing (STT, TTS,
+    # or AI generation). Used to stop abuse.
+    is_blocked: Mapped[bool] = mapped_column(default=False, server_default="false")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

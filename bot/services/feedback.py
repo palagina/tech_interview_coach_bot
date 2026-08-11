@@ -8,9 +8,11 @@ log = get_logger(__name__)
 _settings = get_settings()
 
 _SYSTEM_PROMPT = (
-    "You are a supportive but honest technical interview coach. You evaluate a "
+    "You are a supportive but fair technical interview coach. You evaluate a "
     "candidate's SPOKEN answer (given as a transcript) to an interview question. "
-    "Judge both technical correctness and English communication clarity. Be concise "
+    "Judge technical correctness and English communication clarity separately. "
+    "Reward good answers generously: award full marks when the answer covers most "
+    "of what a strong answer needs, even if minor nuances are missing. Be concise "
     "and constructive."
 )
 
@@ -22,29 +24,36 @@ Candidate's spoken answer (transcript):
 
 Return ONLY valid JSON with this exact shape:
 {{
-  "score": <integer 1-10>,
-  "english_clarity": <integer 1-10>,
+  "score": <integer 0-10>,
+  "english_clarity": <integer 0-10>,
+  "no_answer": <true or false>,
   "strengths": ["..."],
   "gaps": ["..."],
   "ideal_answer_hint": "...",
   "follow_up": "..."
 }}
 
-Scoring rubric — use the FULL 1-10 scale, do NOT default to middle values:
-  1-2  No relevant content, completely wrong, or blank answer.
-  3-4  Shows awareness of the topic but has major gaps or misconceptions.
-  5    Adequate at a basic level; covers the surface but lacks depth or precision.
-  6    Competent; most key points present but one significant gap or unclear reasoning.
-  7    Good; covers the main points well with only minor omissions.
-  8    Strong; thorough and well-structured with only small improvements possible.
-  9-10 Excellent or near-perfect; comprehensive, precise, and clearly communicated.
+FIRST decide if this is a real attempt. Set "no_answer" to true when the candidate
+explicitly says they don't know (e.g. "I don't know", "no idea", "I can't answer"),
+refuses, or gives an off-topic / irrelevant response that does not attempt the
+question. When "no_answer" is true, set BOTH "score" and "english_clarity" to 0.
 
-english_clarity rubric (spoken communication only):
+Otherwise score the attempt with this rubric (use the FULL scale, be decisive):
+  1-2  Largely incorrect, or only a vague awareness with major misconceptions.
+  3-4  Partial: a few correct points but notable gaps or errors.
+  5-6  Adequate to competent: covers the basics; some depth or precision missing.
+  7    Good: covers the main points well with only minor omissions.
+  8-10 Strong to excellent. Award full marks when the answer matches MOST of the
+       requirements of a good answer and is correct — do NOT withhold top scores
+       just because it is not perfect or misses small nuances.
+
+english_clarity rubric (spoken communication only, independent of correctness):
   1-2  Very hard to understand; broken sentences throughout.
   3-4  Understandable but frequent errors that impede clarity.
   5-6  Clear enough; noticeable errors but communication succeeds.
-  7-8  Good fluency with minor mistakes.
-  9-10 Natural, fluent, and professional.
+  7-8  Clear and mostly grammatically correct.
+  9-10 Clear, fluent, and grammatically correct. Award high marks whenever the
+       response is easy to understand and the grammar is sound.
 
 Keep strengths and gaps to at most 3 short bullet points each.
 ideal_answer_hint is 1-2 sentences. follow_up is one short question."""
@@ -54,6 +63,7 @@ def _empty_feedback(reason: str) -> dict:
     return {
         "score": 0,
         "english_clarity": 0,
+        "no_answer": True,
         "strengths": [],
         "gaps": [reason],
         "ideal_answer_hint": "",

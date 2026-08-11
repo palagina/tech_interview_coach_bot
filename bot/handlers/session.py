@@ -1,3 +1,5 @@
+import time
+
 from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandStart
@@ -29,6 +31,13 @@ router = Router()
 
 # Maximum answer attempts allowed per question. Retries do not consume quota.
 MAX_ATTEMPTS = 3
+
+# Anti-spam for empty / inaudible voice messages. Voice notes shorter than this
+# are treated as empty without spending a Whisper call. After this many
+# consecutive empties the user is put on a short cooldown to stop flooding.
+MIN_VOICE_SECONDS = 1
+EMPTY_MAX = 3
+EMPTY_COOLDOWN_SECONDS = 15
 
 
 @router.message(CommandStart())
@@ -96,22 +105,10 @@ async def cmd_help(message: Message) -> None:
         "/retry — re-answer the current question (up to 3 attempts)\n"
         "/skip — skip vacancy or current question\n"
         "/newrole — switch to a different position\n"
-        "/cancel — stop the session\n"
         "/stats — progress chart and trend\n"
-        "/quota — check your question balance\n"
         "/subscribe — upgrade to Pro (100 questions/month)\n"
         "/feedback — send feedback or report a bug",
         reply_markup=support_kb,
-    )
-
-
-@router.message(Command("cancel"))
-async def cmd_cancel(message: Message, state: FSMContext) -> None:
-    from aiogram.types import ReplyKeyboardRemove
-    await state.clear()
-    await message.answer(
-        "Session cancelled. Send /start when you're ready. 👋",
-        reply_markup=ReplyKeyboardRemove(),
     )
 
 
@@ -136,11 +133,40 @@ async def receive_vacancy(message: Message, state: FSMContext, bot: Bot) -> None
     await _begin_session(message, state, bot, vacancy=message.text.strip())
 
 
+def _paywall_text(quota) -> str:
+    """Standard message shown when a user has no questions left."""
+    return (
+        "⛔ <b>You've used all your available questions.</b>\n\n"
+        + quota.summary()
+        + "\n\nUpgrade to Pro for <b>100 questions/month</b> → /subscribe\n\n"
+        "<i>Once your upgrade is active, send /next to keep going.</i>"
+    )
+
+
 async def _begin_session(
     message: Message, state: FSMContext, bot: Bot, vacancy: str | None
 ) -> None:
     data = await state.get_data()
     position = data["position"]
+
+    # Enforce the paywall *before* spending time and OpenAI calls generating
+    # questions. A user with no quota gets parked in the paywalled state.
+    async with async_session_factory() as db:
+        user = await repo.get_or_create_user(
+            db, message.from_user.id,
+            username=message.from_user.username,
+            first_name=message.from_user.first_name,
+        )
+
+    if not await has_questions_available(user):
+        quota = await get_quota(user)
+        async with async_session_factory() as db:
+            await repo.increment_paywall_hit(db, user.id)
+            await repo.log_event(db, "paywall_hit", user_id=user.id)
+        await state.update_data(position=position, vacancy=vacancy)
+        await message.answer(_paywall_text(quota))
+        await state.set_state(InterviewStates.paywalled)
+        return
 
     await message.answer("🧠 Preparing your questions… this takes a few seconds.")
 
@@ -254,6 +280,7 @@ async def _send_current_question(
     question_ids = data["question_ids"]
 
     # --- Quota check (skipped on retries — the question is already paid for) ---
+    balance_line = ""
     if check_quota:
         async with async_session_factory() as db:
             user = await repo.get_or_create_user(
@@ -262,8 +289,8 @@ async def _send_current_question(
                 first_name=message.from_user.first_name,
             )
 
-        if not await has_questions_available(user):
-            quota = await get_quota(user)
+        quota = await get_quota(user)
+        if quota.available <= 0:
             async with async_session_factory() as db:
                 await repo.increment_paywall_hit(db, user.id)
                 await repo.log_event(db, "paywall_hit", user_id=user.id)
@@ -276,14 +303,21 @@ async def _send_current_question(
                         data["position"], scores, data.get("categories", {})
                     )
                 )
-            await message.answer(
-                "⛔ <b>You've used all your available questions.</b>\n\n"
-                + quota.summary()
-                + "\n\nUpgrade to Pro for <b>100 questions/month</b> → /subscribe\n\n"
-                "<i>Once your upgrade is active, send /next to keep going.</i>"
-            )
+            await message.answer(_paywall_text(quota))
             await state.set_state(InterviewStates.paywalled)
             return
+
+        # Show the running balance right on the question so users always know
+        # how many questions they have left, without a separate command.
+        if quota.welcome_remaining > 0:
+            n = quota.welcome_remaining
+            balance_line = f"\n🎁 {n} free question{'s' if n != 1 else ''} left"
+        else:
+            n = quota.period_remaining
+            balance_line = (
+                f"\n🎟 {n} question{'s' if n != 1 else ''} left this "
+                f"{quota.period_label}"
+            )
 
     # Top up the batch invisibly once the user reaches the end of the prepared
     # questions, so the flow feels continuous.
@@ -295,7 +329,7 @@ async def _send_current_question(
     async with async_session_factory() as db:
         question = await repo.get_question(db, question_id)
 
-    caption = f"🎙 <b>Question {index + 1}</b>"
+    caption = f"🎙 <b>Question {index + 1}</b>{balance_line}"
 
     await _deliver_question_audio(message, bot, question, question_id, caption)
 
@@ -310,6 +344,18 @@ async def skip_question(message: Message, state: FSMContext, bot: Bot) -> None:
 
 @router.message(InterviewStates.awaiting_answer, F.voice)
 async def receive_answer(message: Message, state: FSMContext, bot: Bot) -> None:
+    data = await state.get_data()
+
+    # --- Anti-spam: honour any active cooldown before doing any work ---------
+    now = time.time()
+    cooldown_until = data.get("empty_cooldown_until", 0)
+    if now < cooldown_until:
+        wait = int(cooldown_until - now) + 1
+        await message.answer(
+            f"⏳ Let's slow down. Please wait {wait}s, then record a proper answer. 🎤"
+        )
+        return
+
     if message.voice.duration > settings.max_answer_seconds:
         await message.answer(
             f"That's a bit long (max {settings.max_answer_seconds}s). "
@@ -317,18 +363,43 @@ async def receive_answer(message: Message, state: FSMContext, bot: Bot) -> None:
         )
         return
 
-    data = await state.get_data()
     index = data["current_index"]
     question_ids = data["question_ids"]
     question_id = question_ids[index]
 
+    # Very short clips are almost always silence/mis-taps — skip the STT call.
+    too_short = message.voice.duration < MIN_VOICE_SECONDS
+
     async with ChatActionSender.typing(bot=bot, chat_id=message.chat.id):
-        file = await bot.get_file(message.voice.file_id)
-        buffer = await bot.download_file(file.file_path)
-        audio_bytes = buffer.read()
+        if too_short:
+            transcript = ""
+        else:
+            file = await bot.get_file(message.voice.file_id)
+            buffer = await bot.download_file(file.file_path)
+            audio_bytes = buffer.read()
+            transcript = await transcribe(audio_bytes)
 
-        transcript = await transcribe(audio_bytes)
+    # --- Empty / inaudible answer: do NOT evaluate, ask to retry -------------
+    if not transcript.strip():
+        empty_attempts = data.get("empty_attempts", 0) + 1
+        if empty_attempts >= EMPTY_MAX:
+            await state.update_data(
+                empty_attempts=0,
+                empty_cooldown_until=now + EMPTY_COOLDOWN_SECONDS,
+            )
+            await message.answer(
+                "🔇 Still nothing audible. Check your microphone and speak clearly. "
+                f"Please try again in {EMPTY_COOLDOWN_SECONDS}s. 🎤"
+            )
+        else:
+            await state.update_data(empty_attempts=empty_attempts)
+            await message.answer(
+                "🔇 I couldn't hear an answer in that recording. "
+                "Please record it again. 🎤"
+            )
+        return
 
+    async with ChatActionSender.typing(bot=bot, chat_id=message.chat.id):
         async with async_session_factory() as db:
             question = await repo.get_question(db, question_id)
             feedback = await analyse_answer(
@@ -366,6 +437,8 @@ async def receive_answer(message: Message, state: FSMContext, bot: Bot) -> None:
         categories=categories,
         answered_index=index,
         attempts=attempts,
+        empty_attempts=0,
+        empty_cooldown_until=0,
     )
 
     from html import escape as _html_escape
@@ -393,7 +466,7 @@ async def _send_attempt_prompt(message: Message, attempts: int) -> None:
     if attempts >= MAX_ATTEMPTS:
         await message.answer(
             f"That was attempt {attempts}/{MAX_ATTEMPTS}. "
-            "▶️ /next to continue, /cancel to stop."
+            "▶️ /next to continue."
         )
     else:
         tries_left = MAX_ATTEMPTS - attempts
@@ -435,10 +508,10 @@ async def cmd_next_question(message: Message, state: FSMContext, bot: Bot) -> No
 async def awaiting_next_text(message: Message, state: FSMContext) -> None:
     data = await state.get_data()
     if data.get("attempts", 0) >= MAX_ATTEMPTS:
-        await message.answer("Send /next to continue, or /cancel to stop.")
+        await message.answer("Send /next to continue.")
     else:
         await message.answer(
-            "Send /retry to answer again, /next to continue, or /cancel to stop."
+            "Send /retry to answer again, or /next to continue."
         )
 
 

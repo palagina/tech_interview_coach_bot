@@ -10,6 +10,7 @@ from bot.config import get_settings
 from bot.db.engine import init_db
 from bot.handlers import router
 from bot.logging_config import configure_logging, get_logger
+from bot.middlewares import BlockCheckMiddleware
 from bot.security import assert_secure_secrets
 from bot.services.notifications import run_notification_loop
 
@@ -19,8 +20,6 @@ _COMMANDS = [
     BotCommand(command="start", description="Start a new interview session"),
     BotCommand(command="newrole", description="Switch to a different position"),
     BotCommand(command="skip", description="Skip the current question"),
-    BotCommand(command="cancel", description="Stop the current session"),
-    BotCommand(command="quota", description="Check your question balance"),
     BotCommand(command="subscribe", description="Upgrade to Pro (100 questions/month)"),
     BotCommand(command="stats", description="Progress chart and trend"),
     BotCommand(command="feedback", description="Send feedback or report a bug"),
@@ -42,6 +41,11 @@ async def main() -> None:
     )
     dp = Dispatcher(storage=storage)
     dp.include_router(router)
+
+    # Enforce the admin block kill-switch before any handler runs.
+    block_mw = BlockCheckMiddleware()
+    dp.message.outer_middleware(block_mw)
+    dp.callback_query.outer_middleware(block_mw)
 
     await bot.set_my_commands(_COMMANDS)
     log.info("bot_commands_set", count=len(_COMMANDS))

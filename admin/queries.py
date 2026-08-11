@@ -128,6 +128,38 @@ async def user_detail(user_id: int) -> dict | None:
                     "avg_score": avg,
                 }
             )
+
+        # Stars payment history with refund status, newest first.
+        ev_rows = await db.execute(
+            select(BotEvent.event_type, BotEvent.payload, BotEvent.created_at)
+            .where(BotEvent.user_id == user_id)
+            .where(
+                BotEvent.event_type.in_(
+                    ["subscription_purchased", "subscription_refunded"]
+                )
+            )
+            .order_by(BotEvent.created_at.desc())
+        )
+        refunded_ids: set[str] = set()
+        purchases: list[dict] = []
+        for r in ev_rows.all():
+            payload = r.payload or {}
+            charge = payload.get("charge_id")
+            if r.event_type == "subscription_refunded":
+                if charge:
+                    refunded_ids.add(charge)
+            else:
+                purchases.append(
+                    {
+                        "charge_id": charge,
+                        "stars": payload.get("stars"),
+                        "is_recurring": payload.get("is_recurring"),
+                        "created_at": r.created_at,
+                    }
+                )
+        for p in purchases:
+            p["refunded"] = p["charge_id"] in refunded_ids
+
         return {
             "id": user.id,
             "telegram_id": user.telegram_id,
@@ -137,8 +169,10 @@ async def user_detail(user_id: int) -> dict | None:
             "subscribed_at": user.subscribed_at,
             "paywall_hit_count": user.paywall_hit_count,
             "bonus_questions": user.bonus_questions,
+            "is_blocked": user.is_blocked,
             "created_at": user.created_at,
             "sessions": sessions,
+            "payments": purchases,
         }
 
 

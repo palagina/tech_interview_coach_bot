@@ -27,29 +27,6 @@ _PRO_PAYLOAD_PREFIX = "pro"
 _SUBSCRIPTION_PERIOD_SECONDS = 30 * 24 * 60 * 60
 
 
-@router.message(Command("quota"))
-async def cmd_quota(message: Message) -> None:
-    async with async_session_factory() as db:
-        user = await repo.get_or_create_user(
-            db, message.from_user.id,
-            username=message.from_user.username,
-            first_name=message.from_user.first_name,
-        )
-
-    quota = await get_quota(user)
-    tier = "⭐ Pro subscriber" if quota.is_subscribed else "🆓 Free"
-
-    lines = [
-        "<b>📊 Your question quota</b>",
-        f"Tier: {tier}",
-        "",
-        quota.summary(),
-        "",
-        f"Total questions answered: <b>{quota.total_answered}</b>",
-    ]
-    await message.answer("\n".join(lines))
-
-
 @router.message(Command("subscribe"))
 async def cmd_subscribe(message: Message, bot: Bot) -> None:
     async with async_session_factory() as db:
