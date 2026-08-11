@@ -63,6 +63,16 @@ async def cmd_start(message: Message, state: FSMContext, command: CommandObject)
         )
         return
 
+    if payload == "pro_welcome":
+        await message.answer(
+            "🎉 <b>Pro activated!</b>\n\n"
+            "You now have <b>100 questions per month</b>. "
+            "Send /next to pick up where you left off, or "
+            "/start to begin a new session.",
+            parse_mode="HTML",
+        )
+        return
+
     async with async_session_factory() as db:
         user = await repo.get_or_create_user(
             db, message.from_user.id,
