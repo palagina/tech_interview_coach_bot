@@ -259,6 +259,19 @@ async def count_monthly_answers(db: AsyncSession, user_id: int) -> int:
     return result.scalar_one()
 
 
+async def count_answers_since(
+    db: AsyncSession, user_id: int, since: datetime
+) -> int:
+    """Questions answered at or after ``since``."""
+    result = await db.execute(
+        select(func.count(Answer.id))
+        .join(Question, Answer.question_id == Question.id)
+        .join(Session, Question.session_id == Session.id)
+        .where(Session.user_id == user_id, Answer.answered_at >= since)
+    )
+    return result.scalar_one()
+
+
 async def grant_subscription(
     db: AsyncSession,
     user_id: int,
