@@ -22,6 +22,27 @@ _MONTHLY_LABEL = "$8.50/month"
 _YEARLY_LABEL = "$75/year"
 
 
+def plan_picker_keyboard() -> InlineKeyboardMarkup:
+    """Inline keyboard offering the monthly / yearly Pro plans.
+
+    Shared by /subscribe and the paywall messages so the upgrade path is always
+    a single tap away.
+    """
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=f"📅 Monthly — {_MONTHLY_LABEL}", callback_data="plan:monthly"
+                ),
+                InlineKeyboardButton(
+                    text=f"📆 Yearly — {_YEARLY_LABEL}", callback_data="plan:yearly"
+                ),
+            ]
+        ]
+    )
+
+
+
 async def send_plan_checkout(
     message: Message, telegram_id: int, full_name: str, plan: str, username: str | None = None
 ) -> None:
@@ -81,18 +102,7 @@ async def cmd_subscribe(message: Message) -> None:
         )
         return
 
-    keyboard = InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                InlineKeyboardButton(
-                    text=f"📅 Monthly — {_MONTHLY_LABEL}", callback_data="plan:monthly"
-                ),
-                InlineKeyboardButton(
-                    text=f"📆 Yearly — {_YEARLY_LABEL}", callback_data="plan:yearly"
-                ),
-            ]
-        ]
-    )
+    keyboard = plan_picker_keyboard()
     await message.answer(
         "<b>Upgrade to Pro</b>\n\n"
         f"🆓 <b>Free plan:</b>\n"

@@ -156,7 +156,7 @@ def _paywall_text(quota) -> str:
     return (
         "⛔ <b>You've used all your available questions.</b>\n\n"
         + quota.summary()
-        + "\n\n<i>Once your upgrade is active, send /next to keep going.</i>"
+        + "\n\n⭐ <b>Upgrade to Pro</b> for 100 questions/month — tap a plan below."
     )
 
 
@@ -181,7 +181,9 @@ async def _begin_session(
             await repo.increment_paywall_hit(db, user.id)
             await repo.log_event(db, "paywall_hit", user_id=user.id)
         await state.update_data(position=position, vacancy=vacancy)
-        await message.answer(_paywall_text(quota))
+        from bot.handlers.subscription import plan_picker_keyboard
+
+        await message.answer(_paywall_text(quota), reply_markup=plan_picker_keyboard())
         await state.set_state(InterviewStates.paywalled)
         return
 
@@ -320,7 +322,11 @@ async def _send_current_question(
                         data["position"], scores, data.get("categories", {})
                     )
                 )
-            await message.answer(_paywall_text(quota))
+            from bot.handlers.subscription import plan_picker_keyboard
+
+            await message.answer(
+                _paywall_text(quota), reply_markup=plan_picker_keyboard()
+            )
             await state.set_state(InterviewStates.paywalled)
             return
 
