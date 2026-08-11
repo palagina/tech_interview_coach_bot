@@ -47,6 +47,14 @@ class Settings(BaseSettings):
     pro_period_days: int = Field(default=30, alias="PRO_PERIOD_DAYS")
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
 
+    # Dodo Payments (card-based checkout)
+    dodo_mode: str = Field(default="test_mode", alias="DODO_MODE")
+    dodo_api_key: str = Field(default="", alias="DODO_API_KEY")
+    dodo_webhook_secret: str = Field(default="", alias="DODO_WEBHOOK_SECRET")
+    dodo_product_id_monthly: str = Field(default="", alias="DODO_PRODUCT_ID_MONTHLY")
+    dodo_product_id_yearly: str = Field(default="", alias="DODO_PRODUCT_ID_YEARLY")
+    dodo_return_url: str = Field(default="", alias="DODO_RETURN_URL")
+
     @property
     def database_url(self) -> str:
         return (

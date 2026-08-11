@@ -1,0 +1,104 @@
+import json
+
+from fastapi import FastAPI, HTTPException, Request
+from standardwebhooks import Webhook
+
+from bot.config import get_settings
+from bot.db import repository as repo
+from bot.db.engine import async_session_factory
+from bot.logging_config import get_logger
+from bot.services.quota import PRO_MONTHLY
+
+log = get_logger(__name__)
+settings = get_settings()
+
+app = FastAPI()
+
+
+def _plan_days(product_id: str) -> int:
+    """Return subscription days based on Dodo product ID."""
+    if product_id == settings.dodo_product_id_yearly:
+        return 365
+    return 30  # monthly fallback
+
+
+@app.get("/health")
+async def health() -> dict:
+    return {"ok": True}
+
+
+@app.post("/webhook/dodo")
+async def webhook_dodo(request: Request) -> dict:
+    raw_body = await request.body()
+    headers = dict(request.headers)
+
+    # Verify standardwebhooks signature (webhook-id / webhook-timestamp / webhook-signature).
+    try:
+        Webhook(settings.dodo_webhook_secret).verify(raw_body.decode(), headers)
+    except Exception as exc:
+        log.warning("dodo_webhook_invalid_signature", error=str(exc))
+        raise HTTPException(status_code=400, detail="Invalid signature") from exc
+
+    event = json.loads(raw_body)
+    event_type: str = event.get("type", "")
+
+    # Only act on subscription lifecycle events.
+    if event_type not in ("subscription.active", "subscription.renewed"):
+        return {"ok": True}
+
+    data: dict = event.get("data", {})
+    metadata: dict = data.get("metadata") or {}
+    telegram_user_id_str: str | None = metadata.get("telegram_user_id")
+    product_id: str = data.get("product_id", "")
+    subscription_id: str = data.get("subscription_id", "")
+
+    if not telegram_user_id_str:
+        log.warning("dodo_webhook_no_telegram_id", event_type=event_type)
+        return {"ok": True}
+
+    telegram_id = int(telegram_user_id_str)
+    days = _plan_days(product_id)
+
+    async with async_session_factory() as db:
+        user = await repo.get_user_by_telegram_id(db, telegram_id)
+        if user is None:
+            log.warning("dodo_webhook_unknown_user", telegram_id=telegram_id)
+            return {"ok": True}
+
+        await repo.grant_subscription(db, user.id, days=days)
+        await repo.log_event(
+            db,
+            "subscription_activated",
+            user_id=user.id,
+            payload={
+                "event_type": event_type,
+                "product_id": product_id,
+                "subscription_id": subscription_id,
+            },
+        )
+
+    log.info(
+        "subscription_activated",
+        telegram_id=telegram_id,
+        days=days,
+        event_type=event_type,
+    )
+
+    # Send a Telegram message to tell the user their Pro is live.
+    try:
+        from aiogram import Bot
+
+        plan_label = "30-day" if days == 30 else "1-year"
+        async with Bot(token=settings.bot_token) as bot:
+            await bot.send_message(
+                telegram_id,
+                f"✅ <b>Payment confirmed — welcome to Pro!</b>\n\n"
+                f"Your {plan_label} Pro subscription is now active.\n"
+                f"You have <b>{PRO_MONTHLY} questions</b> available.\n\n"
+                "Send /next to keep practising, or /start a new session.",
+                parse_mode="HTML",
+            )
+    except Exception:
+        log.exception("dodo_webhook_notify_failed", telegram_id=telegram_id)
+
+    return {"ok": True}
