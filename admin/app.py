@@ -3,8 +3,6 @@ import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from aiogram import Bot
-from aiogram.exceptions import TelegramAPIError
 from fastapi import Depends, FastAPI, Form, HTTPException, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
@@ -14,7 +12,6 @@ from admin.queries import dashboard_stats, event_counts, list_users, recent_even
 from bot.config import get_settings
 from bot.db import repository as repo
 from bot.db.engine import async_session_factory, init_db
-from bot.db.models import User
 from bot.security import assert_secure_secrets
 
 # Fail fast at import time if admin/DB secrets are unset or weak.
@@ -66,9 +63,31 @@ async def dashboard(request: Request, _=Depends(require_auth)):
 
 
 @app.get("/users", response_class=HTMLResponse)
-async def users_list(request: Request, _=Depends(require_auth)):
-    users = await list_users()
-    return templates.TemplateResponse(request, "users.html", {"users": users})
+async def users_list(
+    request: Request,
+    sort: str = "last_active",
+    pin_premium: bool = False,
+    pin_paywall: bool = False,
+    only_lost: bool = False,
+    _=Depends(require_auth),
+):
+    users = await list_users(
+        sort=sort,
+        pin_premium=pin_premium,
+        pin_paywall=pin_paywall,
+        only_lost=only_lost,
+    )
+    return templates.TemplateResponse(
+        request,
+        "users.html",
+        {
+            "users": users,
+            "sort": sort,
+            "pin_premium": pin_premium,
+            "pin_paywall": pin_paywall,
+            "only_lost": only_lost,
+        },
+    )
 
 
 @app.get("/users/{user_id}", response_class=HTMLResponse)
@@ -151,48 +170,5 @@ async def toggle_block(
             db,
             "user_blocked" if blocked else "user_unblocked",
             user_id=user_id,
-        )
-    return RedirectResponse(url=f"/users/{user_id}", status_code=status.HTTP_303_SEE_OTHER)
-
-
-@app.post("/users/{user_id}/refund")
-async def refund_payment(
-    user_id: int,
-    charge_id: str = Form(...),
-    _=Depends(require_auth),
-):
-    """Refund a Telegram Stars charge and revoke the subscription.
-
-    Calls Telegram's refundStarPayment with the buyer's Telegram id and the
-    payment charge id. On success we revoke Pro access and record a
-    ``subscription_refunded`` event so the charge is marked refunded in the UI.
-    """
-    async with async_session_factory() as db:
-        user = await db.get(User, user_id)
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-
-    settings = get_settings()
-    bot = Bot(token=settings.bot_token)
-    try:
-        await bot.refund_star_payment(
-            user_id=user.telegram_id,
-            telegram_payment_charge_id=charge_id,
-        )
-    except TelegramAPIError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Refund failed: {exc}",
-        ) from exc
-    finally:
-        await bot.session.close()
-
-    async with async_session_factory() as db:
-        await repo.revoke_subscription(db, user_id)
-        await repo.log_event(
-            db,
-            "subscription_refunded",
-            user_id=user_id,
-            payload={"charge_id": charge_id},
         )
     return RedirectResponse(url=f"/users/{user_id}", status_code=status.HTTP_303_SEE_OTHER)

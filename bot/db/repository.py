@@ -29,6 +29,11 @@ async def get_or_create_user(
         if first_name is not None and user.first_name != first_name:
             user.first_name = first_name
             updated = True
+        # Any interaction proves their DM is reachable again — clear the
+        # "deleted the bot" marker so they drop off the unreachable list.
+        if user.bot_deleted_at is not None:
+            user.bot_deleted_at = None
+            updated = True
         if updated:
             await db.commit()
             await db.refresh(user)
@@ -318,6 +323,19 @@ async def set_blocked(db: AsyncSession, user_id: int, blocked: bool) -> None:
     user = await db.get(User, user_id)
     if user is not None:
         user.is_blocked = blocked
+        await db.commit()
+
+
+async def mark_bot_deleted(db: AsyncSession, telegram_id: int) -> None:
+    """Record that a user has blocked/deleted the bot (unreachable DM).
+
+    Idempotent: keeps the first-detected timestamp so we don't reset it on
+    repeated failed sends. The user row is retained for analytics; the marker
+    is cleared automatically the next time the user interacts with the bot.
+    """
+    user = await get_user_by_telegram_id(db, telegram_id)
+    if user is not None and user.bot_deleted_at is None:
+        user.bot_deleted_at = datetime.now(UTC)
         await db.commit()
 
 

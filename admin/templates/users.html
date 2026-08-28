@@ -1,7 +1,34 @@
 {% extends "base.html" %}
 {% block title %}Users{% endblock %}
 {% block content %}
-<h4 class="mb-3">Users <span class="text-muted fs-6">({{ users|length }})</span></h4>
+<div class="d-flex justify-content-between align-items-end flex-wrap gap-2 mb-3">
+  <h4 class="mb-0">Users <span class="text-muted fs-6">({{ users|length }})</span></h4>
+  <form method="get" action="/users" class="d-flex align-items-end gap-3 flex-wrap">
+    <div>
+      <label class="form-label small text-muted mb-1" for="sort">Sort by</label>
+      <select name="sort" id="sort" class="form-select form-select-sm" onchange="this.form.submit()">
+        <option value="last_active" {% if sort == 'last_active' %}selected{% endif %}>Latest use</option>
+        <option value="newest" {% if sort == 'newest' %}selected{% endif %}>Most recently added</option>
+        <option value="most_questions" {% if sort == 'most_questions' %}selected{% endif %}>Most questions asked</option>
+      </select>
+    </div>
+    <div class="form-check">
+      <input type="checkbox" name="pin_premium" value="true" id="pin_premium" class="form-check-input"
+             onchange="this.form.submit()" {% if pin_premium %}checked{% endif %}>
+      <label class="form-check-label small" for="pin_premium">⭐ Premium first</label>
+    </div>
+    <div class="form-check">
+      <input type="checkbox" name="pin_paywall" value="true" id="pin_paywall" class="form-check-input"
+             onchange="this.form.submit()" {% if pin_paywall %}checked{% endif %}>
+      <label class="form-check-label small" for="pin_paywall">🚧 Saw paywall first</label>
+    </div>
+    <div class="form-check">
+      <input type="checkbox" name="only_lost" value="true" id="only_lost" class="form-check-input"
+             onchange="this.form.submit()" {% if only_lost %}checked{% endif %}>
+      <label class="form-check-label small" for="only_lost">👋 Only who deleted the bot</label>
+    </div>
+  </form>
+</div>
 <div class="card shadow-sm border-0">
 <table class="table table-hover table-sm mb-0 align-middle">
   <thead class="table-light">
@@ -10,6 +37,7 @@
       <th>User</th>
       <th>Telegram ID</th>
       <th>Joined</th>
+      <th>Last active</th>
       <th>Sessions</th>
       <th>Questions</th>
       <th>Avg score</th>
@@ -24,9 +52,13 @@
       <td>
         {% if u.first_name %}<span>{{ u.first_name }}</span>{% endif %}
         {% if u.username %}<a href="https://t.me/{{ u.username }}" target="_blank" class="text-decoration-none text-muted small">@{{ u.username }}</a>{% elif not u.first_name %}<span class="text-muted">—</span>{% endif %}
+        {% if u.bot_deleted_at %}
+          <span class="badge bg-secondary ms-1" title="Blocked/deleted the bot on {{ u.bot_deleted_at.strftime('%d %b %Y %H:%M UTC') }}">👋 Left</span>
+        {% endif %}
       </td>
       <td><a href="/users/{{ u.id }}" class="text-decoration-none font-monospace">{{ u.telegram_id }}</a></td>
       <td class="text-muted small">{{ u.created_at.strftime('%d %b %Y') if u.created_at else '—' }}</td>
+      <td class="text-muted small">{{ u.last_active.strftime('%d %b %Y') if u.last_active else '—' }}</td>
       <td>{{ u.session_count }}</td>
       <td>{{ u.answer_count }}</td>
       <td>
@@ -56,7 +88,7 @@
       </td>
     </tr>
   {% else %}
-    <tr><td colspan="9" class="text-center text-muted py-4">No users yet.</td></tr>
+    <tr><td colspan="10" class="text-center text-muted py-4">No users yet.</td></tr>
   {% endfor %}
   </tbody>
 </table>

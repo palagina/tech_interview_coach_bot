@@ -31,6 +31,11 @@ async def dashboard_stats() -> dict:
                 select(func.count(User.id)).where(User.created_at >= since_7d)
             )
         ).scalar_one()
+        lost_users = (
+            await db.execute(
+                select(func.count(User.id)).where(User.bot_deleted_at.isnot(None))
+            )
+        ).scalar_one()
     return {
         "total_users": total_users,
         "total_sessions": total_sessions,
@@ -38,12 +43,46 @@ async def dashboard_stats() -> dict:
         "subscribed": subscribed,
         "paywall_hits": paywall_hits,
         "new_users_7d": new_users_7d,
+        "lost_users": lost_users,
     }
 
 
-async def list_users(limit: int = 200) -> list[dict]:
+# Sort options for the users list. "last_active" (default) uses the most
+# recent session start time, falling back to signup date for users who
+# never started a session.
+_SORT_COLUMNS = {"last_active", "newest", "most_questions"}
+
+
+async def list_users(
+    limit: int = 200,
+    sort: str = "last_active",
+    pin_premium: bool = False,
+    pin_paywall: bool = False,
+    only_lost: bool = False,
+) -> list[dict]:
+    if sort not in _SORT_COLUMNS:
+        sort = "last_active"
+
     async with async_session_factory() as db:
-        rows = await db.execute(
+        last_active = func.coalesce(func.max(Session.started_at), User.created_at).label(
+            "last_active"
+        )
+        answer_count = func.count(Answer.id).label("answer_count")
+
+        order_by = []
+        if pin_premium:
+            order_by.append(User.is_subscribed.desc())
+        if pin_paywall:
+            order_by.append((User.paywall_hit_count > 0).desc())
+        if sort == "newest":
+            order_by.append(User.created_at.desc())
+        elif sort == "most_questions":
+            order_by.append(answer_count.desc())
+        else:
+            order_by.append(last_active.desc())
+        order_by.append(User.id.desc())  # stable tie-breaker
+
+        stmt = (
             select(
                 User.id,
                 User.telegram_id,
@@ -53,16 +92,21 @@ async def list_users(limit: int = 200) -> list[dict]:
                 User.subscribed_at,
                 User.paywall_hit_count,
                 User.created_at,
+                User.bot_deleted_at,
                 func.count(Session.id.distinct()).label("session_count"),
-                func.count(Answer.id).label("answer_count"),
+                answer_count,
                 func.avg(Answer.score).label("avg_score"),
+                last_active,
             )
             .outerjoin(Session, Session.user_id == User.id)
             .outerjoin(Question, Question.session_id == Session.id)
             .outerjoin(Answer, Answer.question_id == Question.id)
-            .group_by(User.id)
-            .order_by(User.created_at.desc())
-            .limit(limit)
+        )
+        # "Lost" users are those who blocked/deleted the bot (unreachable DM).
+        if only_lost:
+            stmt = stmt.where(User.bot_deleted_at.isnot(None))
+        rows = await db.execute(
+            stmt.group_by(User.id).order_by(*order_by).limit(limit)
         )
         return [
             {
@@ -74,6 +118,8 @@ async def list_users(limit: int = 200) -> list[dict]:
                 "subscribed_at": r.subscribed_at,
                 "paywall_hit_count": r.paywall_hit_count,
                 "created_at": r.created_at,
+                "bot_deleted_at": r.bot_deleted_at,
+                "last_active": r.last_active,
                 "session_count": r.session_count,
                 "answer_count": r.answer_count,
                 "avg_score": round(float(r.avg_score), 1) if r.avg_score else None,
@@ -130,37 +176,6 @@ async def user_detail(user_id: int) -> dict | None:
                 }
             )
 
-        # Stars payment history with refund status, newest first.
-        ev_rows = await db.execute(
-            select(BotEvent.event_type, BotEvent.payload, BotEvent.created_at)
-            .where(BotEvent.user_id == user_id)
-            .where(
-                BotEvent.event_type.in_(
-                    ["subscription_purchased", "subscription_refunded"]
-                )
-            )
-            .order_by(BotEvent.created_at.desc())
-        )
-        refunded_ids: set[str] = set()
-        purchases: list[dict] = []
-        for r in ev_rows.all():
-            payload = r.payload or {}
-            charge = payload.get("charge_id")
-            if r.event_type == "subscription_refunded":
-                if charge:
-                    refunded_ids.add(charge)
-            else:
-                purchases.append(
-                    {
-                        "charge_id": charge,
-                        "stars": payload.get("stars"),
-                        "is_recurring": payload.get("is_recurring"),
-                        "created_at": r.created_at,
-                    }
-                )
-        for p in purchases:
-            p["refunded"] = p["charge_id"] in refunded_ids
-
         # Live quota snapshot for the admin panel.
         quota = await get_quota(user)
 
@@ -174,9 +189,9 @@ async def user_detail(user_id: int) -> dict | None:
             "paywall_hit_count": user.paywall_hit_count,
             "bonus_questions": user.bonus_questions,
             "is_blocked": user.is_blocked,
+            "bot_deleted_at": user.bot_deleted_at,
             "created_at": user.created_at,
             "sessions": sessions,
-            "payments": purchases,
             "quota": {
                 "welcome_remaining": quota.welcome_remaining,
                 "period_remaining": quota.period_remaining,

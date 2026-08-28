@@ -17,6 +17,9 @@
     {% if user.is_blocked %}
       <span class="badge bg-danger ms-2">🚫 Blocked</span>
     {% endif %}
+    {% if user.bot_deleted_at %}
+      <span class="badge bg-secondary ms-2" title="Detected {{ user.bot_deleted_at.strftime('%d %b %Y %H:%M UTC') }}">👋 Deleted the bot</span>
+    {% endif %}
   </h4>
 </div>
 
@@ -152,53 +155,6 @@
         <button type="submit" class="btn btn-sm btn-danger">Block user</button>
       </form>
     {% endif %}
-  </div>
-</div>
-
-<div class="card shadow-sm border-0 mb-4">
-  <div class="card-header bg-white fw-semibold">⭐ Stars payments</div>
-  <div class="card-body">
-    {% if user.payments %}
-    <table class="table table-sm align-middle mb-0">
-      <thead class="table-light">
-        <tr>
-          <th>Date</th>
-          <th style="width:5rem">Stars</th>
-          <th style="width:6rem">Type</th>
-          <th>Charge ID</th>
-          <th style="width:8rem">Refund</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for p in user.payments %}
-        <tr>
-          <td class="small">{{ p.created_at.strftime('%d %b %Y %H:%M') if p.created_at else '—' }}</td>
-          <td>{{ p.stars if p.stars is not none else '—' }}★</td>
-          <td class="small">{{ 'recurring' if p.is_recurring else 'one-off' }}</td>
-          <td class="font-monospace small text-muted text-break">{{ p.charge_id or '—' }}</td>
-          <td>
-            {% if p.refunded %}
-              <span class="badge bg-secondary">Refunded</span>
-            {% elif p.charge_id %}
-              <form method="post" action="/users/{{ user.id }}/refund"
-                    onsubmit="return confirm('Refund {{ p.stars }}★ to this user? This also revokes Pro.');">
-                <input type="hidden" name="charge_id" value="{{ p.charge_id }}">
-                <button type="submit" class="btn btn-sm btn-outline-danger">Refund</button>
-              </form>
-            {% else %}
-              <span class="text-muted small">—</span>
-            {% endif %}
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-    {% else %}
-    <div class="text-muted small">No Stars payments recorded for this user.</div>
-    {% endif %}
-    <div class="text-muted small mt-2">
-      Refunds are processed via Telegram (refundStarPayment) and can be issued within 24 months of purchase.
-    </div>
   </div>
 </div>
 

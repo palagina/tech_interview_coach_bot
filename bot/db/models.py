@@ -38,6 +38,12 @@ class User(Base):
     # Admin kill-switch: blocked users cannot trigger any bot processing (STT, TTS,
     # or AI generation). Used to stop abuse.
     is_blocked: Mapped[bool] = mapped_column(default=False, server_default="false")
+    # Set when Telegram reports the user blocked/deleted the bot (their DM is
+    # unreachable). Cleared automatically when they interact with the bot again.
+    # null = the bot is still reachable for this user.
+    bot_deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -50,7 +56,9 @@ class Session(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
-    position: Mapped[str] = mapped_column(String(255))
+    # Full raw text the user typed (job title + any extra info about the
+    # position/vacancy, all in one message) — unbounded so nothing is truncated.
+    position: Mapped[str] = mapped_column(Text)
     vacancy: Mapped[str | None] = mapped_column(Text, nullable=True)
     started_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()

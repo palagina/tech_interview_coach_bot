@@ -6,6 +6,7 @@ Runs once per day; finds users whose 7-day window just became fresh.
 import asyncio
 
 from aiogram import Bot
+from aiogram.exceptions import TelegramForbiddenError
 
 from bot.db import repository as repo
 from bot.db.engine import async_session_factory
@@ -42,8 +43,14 @@ async def _send_quota_notifications(bot: Bot) -> None:
                     payload={"questions_granted": FREE_WEEKLY},
                 )
             log.info("quota_notification_sent", user_id=user.id)
+        except TelegramForbiddenError:
+            # 403 means the user blocked/deleted the bot — their DM is
+            # unreachable. Keep the row but flag it so it shows up in admin.
+            async with async_session_factory() as db:
+                await repo.mark_bot_deleted(db, user.telegram_id)
+            log.info("user_deleted_bot_detected", user_id=user.id)
         except Exception as exc:  # noqa: BLE001
-            # User may have blocked the bot — don't crash the loop
+            # Other transient failure — don't crash the loop
             log.warning("quota_notification_failed", user_id=user.id, error=str(exc))
 
 

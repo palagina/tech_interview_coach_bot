@@ -124,7 +124,10 @@ async def cmd_start(
         "and I'll give you feedback on your answers and English.\n\n"
         f"{plan_line}\n\n"
         "<b>What position are you preparing for?</b>\n"
-        "e.g. <i>Senior Python Backend Engineer</i>"
+        "Include the job title and, if you have it, the job description or any "
+        "other details — all in one message.\n\n"
+        "e.g. <i>Senior Python Backend Engineer — we use FastAPI, Postgres, "
+        "AWS, looking for someone with 5+ years experience...</i>"
     )
 
 
@@ -161,14 +164,15 @@ async def cmd_help(message: Message) -> None:
     await message.answer(
         "<b>How it works</b>\n"
         "1. /start a new session\n"
-        "2. Tell me the position (and optionally paste the vacancy)\n"
+        "2. Tell me the position — job title plus any extra details or the "
+        "job description, all in one message\n"
         "3. Listen to each question 🎙 and reply with a voice message\n"
         "4. Get instant feedback, then /next to keep going\n\n"
         "<b>Commands</b>\n"
         "/start — start a new session\n"
         "/next — continue with the next question\n"
         "/retry — re-answer the current question (up to 3 attempts)\n"
-        "/skip — skip vacancy or current question\n"
+        "/skip — skip the current question\n"
         "/stats — progress chart and trend\n"
         "/subscribe — upgrade to Pro (100 questions/month)\n"
         "/feedback — send feedback or report a bug\n\n"
@@ -178,24 +182,13 @@ async def cmd_help(message: Message) -> None:
 
 
 @router.message(InterviewStates.waiting_position, F.text)
-async def receive_position(message: Message, state: FSMContext) -> None:
+async def receive_position(message: Message, state: FSMContext, bot: Bot) -> None:
+    # Job title and any extra info (job description, requirements, etc.) all
+    # come in as one message now — the full text is kept verbatim as the
+    # position label and reused as the vacancy context for question tailoring.
     position = message.text.strip()
     await state.update_data(position=position)
-    await state.set_state(InterviewStates.waiting_vacancy)
-    await message.answer(
-        "Got it. If you have the <b>vacancy description</b>, paste it now so I can "
-        "tailor the questions.\n\nOtherwise send /skip."
-    )
-
-
-@router.message(InterviewStates.waiting_vacancy, Command("skip"))
-async def skip_vacancy(message: Message, state: FSMContext, bot: Bot) -> None:
-    await _begin_session(message, state, bot, vacancy=None)
-
-
-@router.message(InterviewStates.waiting_vacancy, F.text)
-async def receive_vacancy(message: Message, state: FSMContext, bot: Bot) -> None:
-    await _begin_session(message, state, bot, vacancy=message.text.strip())
+    await _begin_session(message, state, bot, vacancy=position)
 
 
 def _paywall_text(quota) -> str:
@@ -615,8 +608,9 @@ async def _resume_from_paywall(message: Message, state: FSMContext, bot: Bot) ->
         )
         return
 
+    data = await state.get_data()
     await message.answer("✅ You're all set — let's continue! 🎙")
-    await _begin_session(message, state, bot, vacancy=None)
+    await _begin_session(message, state, bot, vacancy=data.get("vacancy"))
 
 
 @router.message(InterviewStates.paywalled, Command("next"))
@@ -704,7 +698,10 @@ async def cb_change_role(callback: CallbackQuery, state: FSMContext) -> None:
     await callback.message.edit_reply_markup(reply_markup=None)
     await state.clear()
     await state.set_state(InterviewStates.waiting_position)
-    await callback.message.answer("What position would you like to practice for now?")
+    await callback.message.answer(
+        "What position would you like to practice for now?\n"
+        "Include the job title and any extra details or job description in the same message."
+    )
 
 
 async def _advance(message: Message, state: FSMContext, bot: Bot) -> None:

@@ -34,9 +34,16 @@ async def _notify(telegram_id: int, text: str) -> None:
     """Best-effort Telegram DM to the user."""
     try:
         from aiogram import Bot
+        from aiogram.exceptions import TelegramForbiddenError
 
-        async with Bot(token=settings.bot_token) as bot:
-            await bot.send_message(telegram_id, text, parse_mode="HTML")
+        try:
+            async with Bot(token=settings.bot_token) as bot:
+                await bot.send_message(telegram_id, text, parse_mode="HTML")
+        except TelegramForbiddenError:
+            # User blocked/deleted the bot — flag them but keep the row.
+            async with async_session_factory() as db:
+                await repo.mark_bot_deleted(db, telegram_id)
+            log.info("user_deleted_bot_detected", telegram_id=telegram_id)
     except Exception:
         log.exception("dodo_webhook_notify_failed", telegram_id=telegram_id)
 
