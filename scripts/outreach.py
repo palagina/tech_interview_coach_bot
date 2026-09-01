@@ -30,6 +30,12 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import sys
+from pathlib import Path
+
+# Ensure the repo root is on sys.path so `bot.*` imports work when the script
+# is run directly (e.g. python scripts/outreach.py) rather than as a module.
+sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramForbiddenError, TelegramRetryAfter
