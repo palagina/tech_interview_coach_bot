@@ -11,6 +11,7 @@ COPY pyproject.toml alembic.ini ./
 COPY bot ./bot
 COPY admin ./admin
 COPY webhook ./webhook
+COPY scripts ./scripts
 RUN pip install --no-cache-dir .
 
 # Drop root privileges — run as an unprivileged user
