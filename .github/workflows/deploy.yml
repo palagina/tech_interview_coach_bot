@@ -35,7 +35,7 @@ jobs:
             cd /home/deploy/interview-bot
             git pull origin main
             docker compose build --pull
-            docker compose up -d
+            docker compose up -d --force-recreate
             docker compose exec -T bot python -m alembic upgrade head
             docker image prune -f
             echo "Deploy complete ✅"
