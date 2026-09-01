@@ -39,25 +39,32 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramForbiddenError, TelegramRetryAfter
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from sqlalchemy import func, select
 
 from bot.config import get_settings
 from bot.db import repository as repo
 from bot.db.engine import async_session_factory
-from bot.db.models import Answer, Question, Session, User
+from bot.db.models import Answer, BotEvent, Question, Session, User
 
 # The research DM. Personal, honest, no hard sell. Edit freely before sending.
 OUTREACH_MESSAGE = (
-    "Hi 👋 I'm the developer of Tech Interview Coach — a real human typing this, "
-    "not an automated message.\n\n"
-    "You tried the bot a while back, and I'd genuinely love 10 minutes of your "
-    "honest feedback — even brutal is welcome. I'm not selling anything.\n\n"
-    "As a thank-you I'll give you <b>2 months of Pro for free</b> just for talking "
-    "to me.\n\n"
-    "Would you be open to it? Just reply here 🙏"
+    "Hi 👋 I'm the developer of Tech Interview Coach — a real human, not a bot.\n\n"
+    "You tried it a while back. Could you answer <b>5 quick questions</b> so I can "
+    "make it better? Honest and critical is most welcome.\n\n"
+    "As a thank-you you'll get <b>1 month of Pro free</b> when you finish 🙏\n\n"
+    "Tap below to start 👇"
 )
 
-GRANT_DAYS_DEFAULT = 60  # 2 months
+# Inline button that launches the automated interview (handled by
+# bot/handlers/research.py via callback_data "research:start").
+START_KEYBOARD = InlineKeyboardMarkup(
+    inline_keyboard=[
+        [InlineKeyboardButton(text="Start feedback (2 min) →", callback_data="research:start")]
+    ]
+)
+
+GRANT_DAYS_DEFAULT = 30  # 1 month
 SEND_DELAY_SECONDS = 2.0  # gentle pacing between personal DMs
 
 
@@ -165,7 +172,12 @@ async def cmd_send(recipients: list[int], confirm: bool) -> None:
     async with Bot(token=settings.bot_token) as bot:
         for telegram_id in recipients:
             try:
-                await bot.send_message(telegram_id, OUTREACH_MESSAGE, parse_mode="HTML")
+                await bot.send_message(
+                    telegram_id,
+                    OUTREACH_MESSAGE,
+                    parse_mode="HTML",
+                    reply_markup=START_KEYBOARD,
+                )
                 async with async_session_factory() as db:
                     user = await repo.get_user_by_telegram_id(db, telegram_id)
                     if user is not None:
@@ -203,11 +215,40 @@ async def cmd_grant(telegram_id: int, days: int) -> None:
     print(f"Granted {days} days of Pro to telegram_id={telegram_id}.")
 
 
+async def cmd_report() -> None:
+    """Print completed interview transcripts collected by the bot."""
+    async with async_session_factory() as db:
+        result = await db.execute(
+            select(BotEvent, User)
+            .join(User, User.id == BotEvent.user_id, isouter=True)
+            .where(BotEvent.event_type == "research_interview_completed")
+            .order_by(BotEvent.created_at)
+        )
+        rows = result.all()
+
+    if not rows:
+        print("No completed interviews yet.")
+        return
+
+    print(f"\n{len(rows)} completed interview(s):\n" + "=" * 60)
+    for event, user in rows:
+        payload = event.payload or {}
+        handle = payload.get("username")
+        who = f"@{handle}" if handle else (f"id {user.telegram_id}" if user else "?")
+        when = event.created_at.strftime("%Y-%m-%d %H:%M") if event.created_at else ""
+        print(f"\n### {who}  ({when})")
+        for qa in payload.get("transcript", []):
+            print(f"\nQ: {qa.get('q', '')}")
+            print(f"A: {qa.get('a', '')}")
+        print("-" * 60)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Customer-research outreach tool.")
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("list", help="List engaged users and print paste-ready IDs.")
+    sub.add_parser("report", help="Print completed interview transcripts.")
 
     send_p = sub.add_parser("send", help="Send the research DM to a hand-picked list.")
     send_p.add_argument(
@@ -227,6 +268,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.command == "list":
         asyncio.run(cmd_list())
+    elif args.command == "report":
+        asyncio.run(cmd_report())
     elif args.command == "send":
         recipients = list(args.ids)
         if args.from_file:
