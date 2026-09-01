@@ -108,8 +108,9 @@ async def receive_answer(message: Message, state: FSMContext, bot: Bot) -> None:
     await state.set_state(data.get("_prev_state"))
     await message.answer(
         "🎉 That's everything — thank you so much!\n\n"
-        f"I've added <b>1 month of Pro free</b> to your account. "
-        "Send /start whenever you'd like to practice. 🙌"
+        "I've added <b>1 month of Pro free</b> to your account. "
+        "Send /start whenever you'd like to practice. 🙌\n\n"
+        "<i>If anything else comes to mind, use /feedback anytime.</i>"
     )
     log.info("research_interview_completed", user_id=db_user.id)
 
