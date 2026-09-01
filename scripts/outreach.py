@@ -49,7 +49,7 @@ from bot.db.models import Answer, BotEvent, Question, Session, User
 
 # The research DM. Personal, honest, no hard sell. Edit freely before sending.
 OUTREACH_MESSAGE = (
-    "Hi 👋 I'm the developer of Tech Interview Coach — a real human, not a bot.\n\n"
+    "Hi 👋 I'm the developer of Tech Interview Coach.\n\n"
     "You tried it a while back. Could you answer <b>5 quick questions</b> so I can "
     "make it better? Honest and critical is most welcome.\n\n"
     "As a thank-you you'll get <b>1 month of Pro free</b> when you finish 🙏\n\n"
