@@ -42,5 +42,6 @@ asyncio_mode = "auto"
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
-[tool.setuptools]
-packages = ["bot"]
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["bot*", "admin*", "webhook*"]
