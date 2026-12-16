@@ -108,26 +108,26 @@ python3 -m pytest tests/ -v
 
 ## Deployment (Hetzner)
 
-### Server: `95.217.185.216` (CX23, Ubuntu 24.04)
+### Server: `<SERVER_IP>` (CX23, Ubuntu 24.04)
 
 ### First-time setup
 
 ```bash
 # Bootstrap the server (installs Docker, creates deploy user, clones repo)
-ssh root@95.217.185.216 "bash -s" < scripts/setup_server.sh
+ssh <DEPLOY_USER>@<SERVER_IP> "bash -s" < scripts/setup_server.sh
 
 # Set secrets on the server
-ssh root@95.217.185.216 "nano /home/deploy/interview-bot/.env"
+ssh <DEPLOY_USER>@<SERVER_IP> "nano /home/deploy/interview-bot/.env"
 # Fill in: BOT_TOKEN, OPENAI_API_KEY, ADMIN_PASSWORD, POSTGRES_PASSWORD
 # Keep:    POSTGRES_HOST=postgres, REDIS_HOST=redis  (Docker service names)
 # Keep:    POSTGRES_BIND_HOST=127.0.0.1 (never expose Postgres publicly)
 
 # Start everything
-ssh root@95.217.185.216 "cd /home/deploy/interview-bot && \
+ssh <DEPLOY_USER>@<SERVER_IP> "cd /home/deploy/interview-bot && \
   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build"
 
 # Run migrations
-ssh root@95.217.185.216 "cd /home/deploy/interview-bot && \
+ssh <DEPLOY_USER>@<SERVER_IP> "cd /home/deploy/interview-bot && \
   docker compose -f docker-compose.yml -f docker-compose.prod.yml \
   exec bot python3 -m alembic upgrade head"
 ```
@@ -142,8 +142,8 @@ Required GitHub secrets (repo → Settings → Secrets → Actions):
 
 | Secret | Value |
 |---|---|
-| `HETZNER_HOST` | `95.217.185.216` |
-| `HETZNER_SSH_KEY` | contents of `~/.ssh/id_ed25519_github` (private key) |
+| `HETZNER_HOST` | `<SERVER_IP>` |
+| `HETZNER_SSH_KEY` | contents of `~/.ssh/<deploy_key>` (private key) |
 
 ### Manual deploy
 
@@ -173,9 +173,9 @@ sudo ufw status
 
 Access via SSH tunnel (no domain needed):
 ```bash
-ssh -L 8080:localhost:8080 root@95.217.185.216
+ssh -L 8080:localhost:8080 <DEPLOY_USER>@<SERVER_IP>
 ```
-Then open **http://localhost:8080** — login with `admin` / your `ADMIN_PASSWORD`.
+Then open **http://localhost:8080** — login with `<ADMIN_USER>` / your `ADMIN_PASSWORD`.
 
 The dashboard shows:
 - Total users, sessions, answers, subscribers, paywall hits
@@ -201,15 +201,15 @@ Files older than 7 days are deleted automatically.
 ### Copy backups to your Mac
 
 ```bash
-rsync -avz -e "ssh -i ~/.ssh/id_ed25519_github" \
-  root@95.217.185.216:/home/deploy/interview-bot/backups/ \
+rsync -avz -e "ssh -i ~/.ssh/<deploy_key>" \
+  <DEPLOY_USER>@<SERVER_IP>:/home/deploy/interview-bot/backups/ \
   ~/Desktop/hetzner-backups/
 ```
 
 ### Restore from backup
 
 ```bash
-ssh root@95.217.185.216
+ssh <DEPLOY_USER>@<SERVER_IP>
 cd /home/deploy/interview-bot
 gunzip -c backups/db_20260701_030000.sql.gz | \
   docker compose -f docker-compose.yml -f docker-compose.prod.yml \
