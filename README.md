@@ -182,6 +182,26 @@ The dashboard shows:
 - Event counts per type (last 30 days): `new_user`, `session_started`, `session_completed`, `paywall_hit`, `quota_reset_notified`
 - Recent events table with timestamps and payloads
 
+### Stats API
+
+`GET /api/stats` on the admin app returns aggregate marketing-funnel counts
+as JSON (totals, last 7/30 days, event counts, website start sources) — no
+user-identifying data. It is protected by a dedicated `X-API-Key` header
+checked against the `STATS_API_KEY` env var, separate from the admin
+login/password, and fails closed (503) when `STATS_API_KEY` is unset.
+
+The admin app is not exposed publicly, so the endpoint is reachable only
+via Tailscale or an SSH tunnel, e.g.:
+
+```bash
+curl -H "X-API-Key: <STATS_API_KEY>" https://interview-admin.tail7a65d9.ts.net/api/stats
+# or, through the SSH tunnel above:
+curl -H "X-API-Key: <STATS_API_KEY>" http://localhost:8080/api/stats
+```
+
+Generate the key with `openssl rand -hex 32` and set it only in the server
+`.env`; never commit the real value.
+
 ## Data & backups
 
 ### Where data lives

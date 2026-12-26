@@ -3,12 +3,19 @@ import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Form, HTTPException, Request, status
+from fastapi import Depends, FastAPI, Form, Header, HTTPException, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.templating import Jinja2Templates
 
-from admin.queries import dashboard_stats, event_counts, list_users, recent_events, user_detail
+from admin.queries import (
+    api_stats,
+    dashboard_stats,
+    event_counts,
+    list_users,
+    recent_events,
+    user_detail,
+)
 from bot.config import get_settings
 from bot.db import repository as repo
 from bot.db.engine import async_session_factory, init_db
@@ -48,6 +55,31 @@ def require_auth(credentials: HTTPBasicCredentials = Depends(security)):
 @app.get("/health")
 async def health():
     return {"status": "ok"}
+
+
+@app.get("/api/stats")
+async def stats_api(x_api_key: str | None = Header(default=None)):
+    """Aggregate-only funnel stats for external tooling over Tailscale.
+
+    Protected by a dedicated X-API-Key (STATS_API_KEY env var) instead of
+    the admin Basic auth, so a read-only consumer never needs the admin
+    password. Fails closed when the key is not configured. Returns counts
+    only — no user-identifying data (see admin.queries.api_stats).
+    """
+    expected = os.environ.get("STATS_API_KEY", "")
+    if not expected:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Stats API is not configured",
+        )
+    if not x_api_key or not secrets.compare_digest(
+        x_api_key.encode(), expected.encode()
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid API key",
+        )
+    return await api_stats()
 
 
 @app.get("/", response_class=HTMLResponse)

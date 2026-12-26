@@ -3,6 +3,7 @@ Read-only queries for the admin dashboard.
 All functions return plain dicts/lists — no ORM objects cross the boundary.
 """
 
+import re
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select
@@ -242,3 +243,182 @@ async def event_counts() -> dict:
             .order_by(func.count(BotEvent.id).desc())
         )
         return {r.event_type: r.cnt for r in rows.all()}
+
+
+
+# website_start sources are untrusted /start payloads typed by anyone, so
+# they must never be returned verbatim from the stats API: only short
+# slug-like values pass through, referral codes collapse to "referral"
+# (the code itself is never exposed), everything else becomes "other".
+_SAFE_SOURCE_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def sanitize_website_source(source: str | None) -> str:
+    if not source or not _SAFE_SOURCE_RE.match(source):
+        return "other"
+    if source.startswith("ref_"):
+        return "referral"
+    return source
+
+
+def collapse_website_sources(rows) -> list[dict]:
+    """Aggregate (source, starts) rows after sanitizing each source."""
+    counts: dict[str, int] = {}
+    for source, starts in rows:
+        safe = sanitize_website_source(source)
+        counts[safe] = counts.get(safe, 0) + int(starts)
+    return [
+        {"source": source, "starts": starts}
+        for source, starts in sorted(
+            counts.items(), key=lambda item: item[1], reverse=True
+        )
+    ]
+
+async def _scalar(db, stmt) -> int:
+    return (await db.execute(stmt)).scalar_one() or 0
+
+
+async def api_stats() -> dict:
+    """Aggregate-only marketing funnel stats for GET /api/stats.
+
+    Returns counts only — never user ids, usernames, transcripts, feedback
+    or research text. Reuses dashboard_stats()/event_counts() for the
+    headline totals and 30-day event counts.
+    """
+    now = datetime.now(UTC)
+    since_7d = now - timedelta(days=7)
+    since_30d = now - timedelta(days=30)
+
+    dashboard = await dashboard_stats()
+    events_30d = await event_counts()
+
+    async with async_session_factory() as db:
+        # Active subscribers: manual/permanent grants have no expiry; paid
+        # subscriptions lapse at subscription_expires_at (see quota.is_pro).
+        subscribers = await _scalar(
+            db,
+            select(func.count(User.id)).where(
+                User.is_subscribed.is_(True),
+                (User.subscription_expires_at.is_(None))
+                | (User.subscription_expires_at > now),
+            ),
+        )
+        # Answer has no user_id; reach the user via Question -> Session.
+        users_with_answer = await _scalar(
+            db,
+            select(func.count(Session.user_id.distinct()))
+            .join(Question, Question.session_id == Session.id)
+            .join(Answer, Answer.question_id == Question.id),
+        )
+        users_with_answer_30d = await _scalar(
+            db,
+            select(func.count(Session.user_id.distinct()))
+            .join(Question, Question.session_id == Session.id)
+            .join(Answer, Answer.question_id == Question.id)
+            .where(Answer.answered_at >= since_30d),
+        )
+        users_completed_session = await _scalar(
+            db,
+            select(func.count(Session.user_id.distinct())).where(
+                Session.ended_at.isnot(None)
+            ),
+        )
+        users_completed_session_30d = await _scalar(
+            db,
+            select(func.count(Session.user_id.distinct())).where(
+                Session.ended_at.isnot(None), Session.ended_at >= since_30d
+            ),
+        )
+        # There is no referral column on User. Referral deep-links would
+        # arrive as a website_start event with source "ref_<code>", so count
+        # distinct users from those events (0 until such links exist).
+        referred_users = await _scalar(
+            db,
+            select(func.count(BotEvent.user_id.distinct())).where(
+                BotEvent.event_type == "website_start",
+                BotEvent.payload["source"].astext.like("ref_%"),
+            ),
+        )
+        referred_users_30d = await _scalar(
+            db,
+            select(func.count(BotEvent.user_id.distinct())).where(
+                BotEvent.event_type == "website_start",
+                BotEvent.payload["source"].astext.like("ref_%"),
+                BotEvent.created_at >= since_30d,
+            ),
+        )
+
+        async def period(since: datetime) -> dict:
+            return {
+                "new_users": await _scalar(
+                    db,
+                    select(func.count(User.id)).where(User.created_at >= since),
+                ),
+                "sessions": await _scalar(
+                    db,
+                    select(func.count(Session.id)).where(
+                        Session.started_at >= since
+                    ),
+                ),
+                "answers": await _scalar(
+                    db,
+                    select(func.count(Answer.id)).where(
+                        Answer.answered_at >= since
+                    ),
+                ),
+                "active_users": await _scalar(
+                    db,
+                    select(func.count(Session.user_id.distinct())).where(
+                        Session.started_at >= since
+                    ),
+                ),
+            }
+
+        last_7d = await period(since_7d)
+        last_30d = await period(since_30d)
+        last_30d.update(
+            {
+                "users_with_answer": users_with_answer_30d,
+                "users_completed_session": users_completed_session_30d,
+                "referred_users": referred_users_30d,
+                "website_starts": events_30d.get("website_start", 0),
+                "feedback_count": events_30d.get("user_feedback", 0),
+                "research_surveys": events_30d.get(
+                    "research_interview_completed", 0
+                ),
+            }
+        )
+
+        source_rows = await db.execute(
+            select(
+                BotEvent.payload["source"].astext.label("source"),
+                func.count(BotEvent.id).label("starts"),
+            )
+            .where(
+                BotEvent.event_type == "website_start",
+                BotEvent.created_at >= since_30d,
+            )
+            .group_by(BotEvent.payload["source"].astext)
+            .order_by(func.count(BotEvent.id).desc())
+        )
+        website_sources_30d = collapse_website_sources(
+            (r.source, r.starts) for r in source_rows.all()
+        )
+
+    return {
+        "generated_at": now.isoformat(),
+        "totals": {
+            "users": dashboard["total_users"],
+            "sessions": dashboard["total_sessions"],
+            "answers": dashboard["total_answers"],
+            "subscribers": subscribers,
+            "paywall_hits": dashboard["paywall_hits"],
+            "users_with_answer": users_with_answer,
+            "users_completed_session": users_completed_session,
+            "referred_users": referred_users,
+        },
+        "last_7d": last_7d,
+        "last_30d": last_30d,
+        "events_30d": events_30d,
+        "website_sources_30d": website_sources_30d,
+    }
