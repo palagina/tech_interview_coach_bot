@@ -1,0 +1,54 @@
+name: Setup stats access (one-off)
+
+# One-off, manually triggered. Uses the existing deploy SSH secrets to:
+# 1. add Muse's public key to the deploy user's authorized_keys
+# 2. generate STATS_API_KEY in the server .env if not already set
+#    (generated on the server, never printed)
+# 3. recreate the admin container so it picks up the new env var
+# Delete this workflow after it has run successfully.
+on:
+  workflow_dispatch:
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configure server over SSH
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.HETZNER_HOST }}
+          username: deploy
+          key: ${{ secrets.HETZNER_SSH_KEY }}
+          script: |
+            set -e
+            cd /home/deploy/interview-bot
+            mkdir -p ~/.ssh
+            chmod 700 ~/.ssh
+            touch ~/.ssh/authorized_keys
+            chmod 600 ~/.ssh/authorized_keys
+            KEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGmUWnHHFDciobM6E0O+oVyjgpYD5uOMmiiTrsetAbSj hatch'
+            if grep -qxF "$KEY" ~/.ssh/authorized_keys; then
+              echo "Muse key already present"
+            else
+              echo "$KEY" >> ~/.ssh/authorized_keys
+              echo "Muse key added"
+            fi
+            if grep -q '^STATS_API_KEY=.\+' .env; then
+              echo "STATS_API_KEY already set, keeping it"
+            else
+              sed -i '/^STATS_API_KEY=/d' .env
+              echo "STATS_API_KEY=$(openssl rand -hex 32)" >> .env
+              echo "STATS_API_KEY generated on server"
+            fi
+            chmod 600 .env
+            docker compose up -d --force-recreate admin
+            sleep 5
+            docker compose exec -T admin python -c "
+            import urllib.request, urllib.error
+            try:
+                urllib.request.urlopen('http://127.0.0.1:8080/api/stats', timeout=10)
+                print('stats endpoint without key: unexpected 200')
+            except urllib.error.HTTPError as e:
+                print(f'stats endpoint without key: HTTP {e.code} (401 expected)')
+            "
+            echo "Setup complete"
