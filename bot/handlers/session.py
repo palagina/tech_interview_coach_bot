@@ -21,7 +21,7 @@ from bot.handlers.states import InterviewStates
 from bot.logging_config import get_logger
 from bot.services.feedback import analyse_answer, generate_example_answer
 from bot.services.question_engine import generate_questions
-from bot.services.quota import get_quota, has_questions_available
+from bot.services.quota import WELCOME_POOL, QuotaStatus, get_quota
 from bot.services.stt import transcribe
 from bot.services.tts import synthesize_voice
 
@@ -38,6 +38,75 @@ MAX_ATTEMPTS = 3
 MIN_VOICE_SECONDS = 1
 EMPTY_MAX = 3
 EMPTY_COOLDOWN_SECONDS = 15
+
+# One-tap roles on /start: (slug, button label, position label used for
+# question generation). Typing a position / job description stays available
+# via "Type my own" or by just sending a text message.
+ROLE_BUTTONS = [
+    ("frontend", "Frontend", "Frontend Engineer"),
+    ("backend", "Backend", "Backend Engineer"),
+    ("fullstack", "Full-stack", "Full-stack Engineer"),
+    ("data", "Data Engineer", "Data Engineer"),
+    ("qa", "QA", "QA Engineer"),
+    ("devops", "DevOps", "DevOps Engineer"),
+    ("pm", "Product Manager", "Product Manager"),
+]
+ROLE_POSITIONS = {slug: position for slug, _label, position in ROLE_BUTTONS}
+
+# Typed fallback for the first question only (see receive_typed_answer).
+MIN_TYPED_ANSWER_CHARS = 10
+MAX_TYPED_ANSWER_CHARS = 2000
+
+
+def role_keyboard() -> InlineKeyboardMarkup:
+    rows = [
+        [
+            InlineKeyboardButton(text=label, callback_data=f"role:{slug}")
+            for slug, label, _position in ROLE_BUTTONS[i : i + 2]
+        ]
+        for i in range(0, len(ROLE_BUTTONS), 2)
+    ]
+    rows.append(
+        [InlineKeyboardButton(text="✍️ Type my own", callback_data="role:custom")]
+    )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def session_size_for(quota: QuotaStatus, pro_questions_per_session: int) -> int:
+    """Questions in one finishable session.
+
+    Pro sessions use the configured size. Free sessions are capped at the
+    welcome pool and at what the user can actually answer, so a first
+    session is 5 questions and a returning weekly user gets a 3-question
+    session — always completable before the paywall.
+    """
+    if quota.is_subscribed:
+        return pro_questions_per_session
+    return min(WELCOME_POOL, quota.available)
+
+
+def clean_typed_answer(current_index: int, text: str | None) -> str | None:
+    """Return the typed first answer, or None if the fallback doesn't apply.
+
+    Only question 1 may be typed; later questions require voice. Very short
+    texts are nudges/mis-taps, not answers.
+    """
+    if current_index != 0 or not text:
+        return None
+    cleaned = text.strip()[:MAX_TYPED_ANSWER_CHARS]
+    if len(cleaned) < MIN_TYPED_ANSWER_CHARS:
+        return None
+    return cleaned
+
+
+def _actor(message: Message, actor=None):
+    """(telegram_id, username, first_name) for quota/DB lookups.
+
+    Callback messages are sent by the bot, so handlers reached from a button
+    must pass callback.from_user explicitly; message handlers use the sender.
+    """
+    user = actor if actor is not None else message.from_user
+    return user.id, user.username, user.first_name
 
 
 @router.message(CommandStart())
@@ -122,12 +191,15 @@ async def cmd_start(
         "👋 <b>Welcome to your interview coach!</b>\n\n"
         "I'll ask you interview questions as voice messages. You reply by voice, "
         "and I'll give you feedback on your answers and English.\n\n"
+        "Your first session is <b>5 questions, about 10 minutes</b> — "
+        "and the first one is easy.\n\n"
         f"{plan_line}\n\n"
-        "<b>What position are you preparing for?</b>\n"
-        "Include the job title and, if you have it, the job description or any "
-        "other details — all in one message.\n\n"
+        "<b>What position are you preparing for?</b> Tap a role to start "
+        "right away, or type your own — job title plus, if you have it, the "
+        "job description, all in one message.\n\n"
         "e.g. <i>Senior Python Backend Engineer — we use FastAPI, Postgres, "
-        "AWS, looking for someone with 5+ years experience...</i>"
+        "AWS, looking for someone with 5+ years experience...</i>",
+        reply_markup=role_keyboard(),
     )
 
 
@@ -188,7 +260,50 @@ async def receive_position(message: Message, state: FSMContext, bot: Bot) -> Non
     # position label and reused as the vacancy context for question tailoring.
     position = message.text.strip()
     await state.update_data(position=position)
+    async with async_session_factory() as db:
+        user = await repo.get_or_create_user(
+            db, message.from_user.id,
+            username=message.from_user.username,
+            first_name=message.from_user.first_name,
+        )
+        # Never log the free-text position itself — only how it was given.
+        await repo.log_event(
+            db, "position_submitted", user_id=user.id, payload={"method": "text"}
+        )
     await _begin_session(message, state, bot, vacancy=position)
+
+
+@router.callback_query(F.data.startswith("role:"))
+async def cb_role(callback: CallbackQuery, state: FSMContext, bot: Bot) -> None:
+    await callback.answer()
+    slug = callback.data.split(":", 1)[1]
+    if slug == "custom":
+        await callback.message.edit_reply_markup(reply_markup=None)
+        await state.set_state(InterviewStates.waiting_position)
+        await callback.message.answer(
+            "<b>What position are you preparing for?</b>\n"
+            "Include the job title and, if you have it, the job description or "
+            "any other details — all in one message."
+        )
+        return
+    position = ROLE_POSITIONS.get(slug)
+    if position is None:
+        return
+    await callback.message.edit_reply_markup(reply_markup=None)
+    await state.update_data(position=position, vacancy=position)
+    async with async_session_factory() as db:
+        user = await repo.get_or_create_user(
+            db, callback.from_user.id,
+            username=callback.from_user.username,
+            first_name=callback.from_user.first_name,
+        )
+        await repo.log_event(
+            db, "position_submitted", user_id=user.id,
+            payload={"method": "button", "role": slug},
+        )
+    await _begin_session(
+        callback.message, state, bot, vacancy=position, actor=callback.from_user
+    )
 
 
 def _paywall_text(quota) -> str:
@@ -201,22 +316,21 @@ def _paywall_text(quota) -> str:
 
 
 async def _begin_session(
-    message: Message, state: FSMContext, bot: Bot, vacancy: str | None
+    message: Message, state: FSMContext, bot: Bot, vacancy: str | None, actor=None
 ) -> None:
     data = await state.get_data()
     position = data["position"]
+    tg_id, username, first_name = _actor(message, actor)
 
     # Enforce the paywall *before* spending time and OpenAI calls generating
     # questions. A user with no quota gets parked in the paywalled state.
     async with async_session_factory() as db:
         user = await repo.get_or_create_user(
-            db, message.from_user.id,
-            username=message.from_user.username,
-            first_name=message.from_user.first_name,
+            db, tg_id, username=username, first_name=first_name
         )
+    quota = await get_quota(user)
 
-    if not await has_questions_available(user):
-        quota = await get_quota(user)
+    if quota.available <= 0:
         async with async_session_factory() as db:
             await repo.increment_paywall_hit(db, user.id)
             await repo.log_event(db, "paywall_hit", user_id=user.id)
@@ -227,70 +341,44 @@ async def _begin_session(
         await state.set_state(InterviewStates.paywalled)
         return
 
+    session_size = session_size_for(quota, settings.questions_per_session)
     await message.answer("🧠 Preparing your questions… this takes a few seconds.")
 
     async with async_session_factory() as db:
-        user = await repo.get_or_create_user(
-            db, message.from_user.id,
-            username=message.from_user.username,
-            first_name=message.from_user.first_name,
-        )
         already_asked = await repo.get_asked_question_texts(db, user.id, position)
 
     async with ChatActionSender.typing(bot=bot, chat_id=message.chat.id):
-        questions = await generate_questions(position, vacancy, exclude=already_asked)
+        questions = await generate_questions(
+            position, vacancy, exclude=already_asked, n=session_size
+        )
 
     async with async_session_factory() as db:
-        user = await repo.get_or_create_user(
-            db, message.from_user.id,
-            username=message.from_user.username,
-            first_name=message.from_user.first_name,
-        )
         session = await repo.create_session(db, user.id, position, vacancy)
         rows = await repo.add_questions(db, session.id, questions)
         question_ids = [r.id for r in rows]
+        await repo.log_event(
+            db, "session_started", user_id=user.id,
+            payload={"session_size": session_size, "is_pro": quota.is_subscribed},
+        )
 
     await state.update_data(
         session_id=session.id,
         position=position,
+        vacancy=vacancy,
         question_ids=question_ids,
+        session_size=session_size,
         current_index=0,
         scores=[],
         categories={},
+        answered_index=None,
+        attempts=0,
     )
     await state.set_state(InterviewStates.awaiting_answer)
     await message.answer(
-        "Ready! Listen to each question and reply by voice. 🎙"
+        f"Ready! {session_size} question{'s' if session_size != 1 else ''} — "
+        "listen to each one and reply by voice. 🎙"
     )
-    await _send_current_question(message, state, bot)
-
-
-async def _append_new_batch(message: Message, state: FSMContext, bot: Bot) -> list[int]:
-    """Generate the next batch of questions and append them to the current
-    session, invisibly to the user. Returns the extended question_ids list."""
-    data = await state.get_data()
-    position = data["position"]
-    vacancy = data.get("vacancy")
-    session_id = data["session_id"]
-
-    async with async_session_factory() as db:
-        user = await repo.get_or_create_user(
-            db, message.from_user.id,
-            username=message.from_user.username,
-            first_name=message.from_user.first_name,
-        )
-        already_asked = await repo.get_asked_question_texts(db, user.id, position)
-
-    async with ChatActionSender.record_voice(bot=bot, chat_id=message.chat.id):
-        questions = await generate_questions(position, vacancy, exclude=already_asked)
-
-    async with async_session_factory() as db:
-        rows = await repo.add_questions(db, session_id, questions)
-        new_ids = [r.id for r in rows]
-
-    question_ids = data["question_ids"] + new_ids
-    await state.update_data(question_ids=question_ids)
-    return question_ids
+    await _send_current_question(message, state, bot, actor=actor)
 
 
 async def _deliver_question_audio(
@@ -332,20 +420,28 @@ async def _deliver_question_audio(
 
 
 async def _send_current_question(
-    message: Message, state: FSMContext, bot: Bot, check_quota: bool = True
+    message: Message, state: FSMContext, bot: Bot,
+    check_quota: bool = True, actor=None,
 ) -> None:
     data = await state.get_data()
     index = data["current_index"]
     question_ids = data["question_ids"]
+    session_size = data.get("session_size") or len(question_ids)
+
+    # Sessions are finishable: past the last question we wrap up with a
+    # summary instead of appending another batch. (len(question_ids) can be
+    # smaller than session_size if question generation fell back.)
+    if index >= min(session_size, len(question_ids)):
+        await _finish_session(message, state, bot, actor=actor)
+        return
 
     # --- Quota check (skipped on retries — the question is already paid for) ---
     balance_line = ""
     if check_quota:
+        tg_id, username, first_name = _actor(message, actor)
         async with async_session_factory() as db:
             user = await repo.get_or_create_user(
-                db, message.from_user.id,
-                username=message.from_user.username,
-                first_name=message.from_user.first_name,
+                db, tg_id, username=username, first_name=first_name
             )
 
         quota = await get_quota(user)
@@ -388,21 +484,22 @@ async def _send_current_question(
                 f"{quota.period_label}{reset_suffix}"
             )
 
-    # Top up the batch invisibly once the user reaches the end of the prepared
-    # questions, so the flow feels continuous.
-    if index >= len(question_ids):
-        question_ids = await _append_new_batch(message, state, bot)
-
     question_id = question_ids[index]
 
     async with async_session_factory() as db:
         question = await repo.get_question(db, question_id)
 
-    caption = f"🎙 <b>Question {index + 1}</b>{balance_line}"
+    caption = f"🎙 <b>Question {index + 1}/{session_size}</b>{balance_line}"
 
     await _deliver_question_audio(message, bot, question, question_id, caption)
 
-    await message.answer("Reply with a voice message when you're ready. 🎤")
+    if index == 0:
+        await message.answer(
+            "Reply with a voice message when you're ready 🎤 — or type your "
+            "first answer if you can't talk right now."
+        )
+    else:
+        await message.answer("Reply with a voice message when you're ready. 🎤")
 
 
 @router.message(InterviewStates.awaiting_answer, Command("skip"))
@@ -431,10 +528,6 @@ async def receive_answer(message: Message, state: FSMContext, bot: Bot) -> None:
             "Please answer more concisely."
         )
         return
-
-    index = data["current_index"]
-    question_ids = data["question_ids"]
-    question_id = question_ids[index]
 
     # Very short clips are almost always silence/mis-taps — skip the STT call.
     too_short = message.voice.duration < MIN_VOICE_SECONDS
@@ -468,8 +561,45 @@ async def receive_answer(message: Message, state: FSMContext, bot: Bot) -> None:
             )
         return
 
+    await _process_answer(message, state, bot, transcript, typed=False)
+
+
+@router.message(InterviewStates.awaiting_answer, F.text & ~F.text.startswith("/"))
+async def receive_typed_answer(message: Message, state: FSMContext, bot: Bot) -> None:
+    """Text fallback for question 1 only — voice stays the product, but the
+    first feedback experience shouldn't require speaking aloud."""
+    data = await state.get_data()
+    index = data.get("current_index", 0)
+    if index != 0:
+        await message.answer(
+            "Please reply with a <b>voice message</b> 🎤 (or /skip)."
+        )
+        return
+    answer = clean_typed_answer(index, message.text)
+    if answer is None:
+        await message.answer(
+            "Give me a sentence or two 🎤 — or reply with a voice message "
+            "when you're ready."
+        )
+        return
+    await _process_answer(message, state, bot, answer, typed=True)
+
+
+async def _process_answer(
+    message: Message, state: FSMContext, bot: Bot, transcript: str, typed: bool
+) -> None:
+    data = await state.get_data()
+    index = data["current_index"]
+    question_id = data["question_ids"][index]
+
     async with ChatActionSender.typing(bot=bot, chat_id=message.chat.id):
         async with async_session_factory() as db:
+            user = await repo.get_or_create_user(
+                db, message.from_user.id,
+                username=message.from_user.username,
+                first_name=message.from_user.first_name,
+            )
+            total_before = await repo.count_total_answers(db, user.id)
             question = await repo.get_question(db, question_id)
             feedback = await analyse_answer(
                 position=data["position"],
@@ -481,6 +611,10 @@ async def receive_answer(message: Message, state: FSMContext, bot: Bot) -> None:
             score = int(feedback.get("score", 0))
             await repo.save_answer(db, question_id, transcript, feedback, score)
             category = question.category
+            if total_before == 0:
+                await repo.log_event(
+                    db, "first_answer", user_id=user.id, payload={"typed": typed}
+                )
 
     # Track attempts + running stats in FSM. A retry re-answers the same
     # question (same index), so overwrite the previous score instead of adding
@@ -512,7 +646,8 @@ async def receive_answer(message: Message, state: FSMContext, bot: Bot) -> None:
 
     from html import escape as _html_escape
     heard = _html_escape(transcript[:400]) or "(nothing recognised)"
-    await message.answer(f"📝 <i>Heard:</i> {heard}")
+    label = "Your answer" if typed else "Heard"
+    await message.answer(f"📝 <i>{label}:</i> {heard}")
     example_kb = InlineKeyboardMarkup(
         inline_keyboard=[
             [InlineKeyboardButton(
@@ -521,10 +656,16 @@ async def receive_answer(message: Message, state: FSMContext, bot: Bot) -> None:
             )]
         ]
     )
-    await message.answer(format_feedback(feedback, index + 1), reply_markup=example_kb)
+    feedback_text = format_feedback(feedback, index + 1)
+    if typed:
+        feedback_text += (
+            "\n\n⌨️ That was typed — reply by voice next time and I'll also "
+            "score your English clarity."
+        )
+    await message.answer(feedback_text, reply_markup=example_kb)
 
-    # Don't auto-advance. Offer a retry (up to MAX_ATTEMPTS) or moving on to a
-    # seamless next question. Totals are hidden so the flow feels continuous.
+    # Don't auto-advance. Offer a retry (up to MAX_ATTEMPTS) or moving on to
+    # the next question (or the session summary after the last one).
     await state.set_state(InterviewStates.awaiting_next)
 
     await _send_attempt_prompt(message, attempts)
@@ -566,10 +707,21 @@ async def cmd_retry_question(message: Message, state: FSMContext, bot: Bot) -> N
 @router.message(InterviewStates.awaiting_next, Command("next"))
 async def cmd_next_question(message: Message, state: FSMContext, bot: Bot) -> None:
     data = await state.get_data()
+    session_size = data.get("session_size") or len(data.get("question_ids", []))
+    if data["current_index"] >= session_size:
+        # Session already finished — point at the buttons instead of
+        # re-finishing and logging a duplicate summary.
+        await message.answer(
+            "That session is complete 🏁 — tap <b>More questions</b> above, "
+            "or /start a new one."
+        )
+        return
     next_index = data["current_index"] + 1
     await state.update_data(current_index=next_index)
+    if next_index >= session_size:
+        await _finish_session(message, state, bot)
+        return
     await state.set_state(InterviewStates.awaiting_answer)
-    # _send_current_question tops up the batch invisibly and enforces the paywall.
     await _send_current_question(message, state, bot)
 
 
@@ -599,8 +751,8 @@ async def _resume_from_paywall(message: Message, state: FSMContext, bot: Bot) ->
             first_name=message.from_user.first_name,
         )
 
-    if not await has_questions_available(user):
-        quota = await get_quota(user)
+    quota = await get_quota(user)
+    if quota.available <= 0:
         await message.answer(
             "You don't have any questions available yet.\n\n"
             + quota.summary()
@@ -659,37 +811,60 @@ async def cb_more_questions(callback: CallbackQuery, state: FSMContext, bot: Bot
     position = data["position"]
     vacancy = data.get("vacancy")
     message = callback.message
-    user_tg_id = callback.from_user.id
-    _username = callback.from_user.username
-    _first_name = callback.from_user.first_name
 
+    async with async_session_factory() as db:
+        user = await repo.get_or_create_user(
+            db, callback.from_user.id,
+            username=callback.from_user.username,
+            first_name=callback.from_user.first_name,
+        )
+    quota = await get_quota(user)
+    if quota.available <= 0:
+        async with async_session_factory() as db:
+            await repo.increment_paywall_hit(db, user.id)
+            await repo.log_event(db, "paywall_hit", user_id=user.id)
+        from bot.handlers.subscription import plan_picker_keyboard
+
+        await message.answer(_paywall_text(quota), reply_markup=plan_picker_keyboard())
+        await state.set_state(InterviewStates.paywalled)
+        return
+
+    session_size = session_size_for(quota, settings.questions_per_session)
     await message.answer("🧠 Generating new questions… this takes a few seconds.")
 
     async with async_session_factory() as db:
-        user = await repo.get_or_create_user(
-            db, user_tg_id, username=_username, first_name=_first_name
-        )
         already_asked = await repo.get_asked_question_texts(db, user.id, position)
 
     async with ChatActionSender.typing(bot=bot, chat_id=message.chat.id):
-        questions = await generate_questions(position, vacancy, exclude=already_asked)
+        questions = await generate_questions(
+            position, vacancy, exclude=already_asked, n=session_size
+        )
 
     async with async_session_factory() as db:
-        user = await repo.get_or_create_user(
-            db, user_tg_id, username=_username, first_name=_first_name
-        )
         session = await repo.create_session(db, user.id, position, vacancy)
         rows = await repo.add_questions(db, session.id, questions)
         question_ids = [r.id for r in rows]
+        await repo.log_event(
+            db, "session_started", user_id=user.id,
+            payload={"session_size": session_size, "is_pro": quota.is_subscribed},
+        )
 
     await state.update_data(
         session_id=session.id,
         question_ids=question_ids,
+        session_size=session_size,
         current_index=0,
+        scores=[],
+        categories={},
+        answered_index=None,
+        attempts=0,
     )
     await state.set_state(InterviewStates.awaiting_answer)
-    await message.answer(f"Ready! {len(question_ids)} more questions on <b>{position}</b>. 🎙")
-    await _send_current_question(message, state, bot)
+    await message.answer(
+        f"Ready! {session_size} more question{'s' if session_size != 1 else ''} "
+        f"on <b>{position}</b>. 🎙"
+    )
+    await _send_current_question(message, state, bot, actor=callback.from_user)
 
 
 @router.callback_query(F.data == "change_role")
@@ -699,8 +874,10 @@ async def cb_change_role(callback: CallbackQuery, state: FSMContext) -> None:
     await state.clear()
     await state.set_state(InterviewStates.waiting_position)
     await callback.message.answer(
-        "What position would you like to practice for now?\n"
-        "Include the job title and any extra details or job description in the same message."
+        "What position would you like to practice for now? Tap a role, or "
+        "type your own — job title plus any extra details or job description "
+        "in the same message.",
+        reply_markup=role_keyboard(),
     )
 
 
@@ -708,34 +885,54 @@ async def _advance(message: Message, state: FSMContext, bot: Bot) -> None:
     """Used only by /skip — jumps straight to the next question."""
     data = await state.get_data()
     index = data["current_index"] + 1
+    session_size = data.get("session_size") or len(data.get("question_ids", []))
     await state.update_data(current_index=index)
+    if index >= session_size:
+        await _finish_session(message, state, bot)
+        return
     await state.set_state(InterviewStates.awaiting_answer)
     await message.answer("Moving on! 🎙")
-    # _send_current_question tops up the batch invisibly and enforces the paywall.
     await _send_current_question(message, state, bot)
 
 
-async def _finish_session(message: Message, state: FSMContext, bot: Bot | None = None) -> None:
+async def _finish_session(
+    message: Message, state: FSMContext, bot: Bot | None = None, actor=None
+) -> None:
     data = await state.get_data()
+    tg_id, username, first_name = _actor(message, actor)
+    scores = data.get("scores", [])
     async with async_session_factory() as db:
         await repo.end_session(db, data["session_id"])
         user = await repo.get_or_create_user(
-            db, message.from_user.id,
-            username=message.from_user.username,
-            first_name=message.from_user.first_name,
+            db, tg_id, username=username, first_name=first_name
         )
-        _scores = data.get("scores", [1])
-        _score_avg = round(sum(_scores) / max(len(_scores), 1), 1)
-        await repo.log_event(db, "session_completed", user_id=user.id,
-                             payload={"session_id": data["session_id"],
-                                      "score_avg": _score_avg})
+        _score_avg = round(sum(scores) / len(scores), 1) if scores else 0
+        payload = {
+            "session_id": data["session_id"],
+            "score_avg": _score_avg,
+            "answered": len(scores),
+        }
+        await repo.log_event(db, "session_completed", user_id=user.id, payload=payload)
+        await repo.log_event(db, "session_finished", user_id=user.id, payload=payload)
+    quota = await get_quota(user)
 
     await message.answer(
-        format_summary(data["position"], data.get("scores", []), data.get("categories", {}))
+        format_summary(data["position"], scores, data.get("categories", {}))
     )
+    if not quota.is_subscribed and quota.available > 0:
+        n = quota.available
+        await message.answer(
+            f"🎟 You still have <b>{n} free question{'s' if n != 1 else ''}</b> "
+            "available this week — tap <b>More questions</b> to keep going."
+        )
 
-    # Offer to continue with more questions or change role
-    await state.update_data(scores=[], categories={})
+    # Offer to continue with more questions or change role. current_index is
+    # parked at session_size so a stray /next doesn't re-finish the session.
+    session_size = data.get("session_size") or len(data.get("question_ids", []))
+    await state.update_data(
+        scores=[], categories={}, current_index=session_size,
+        answered_index=None, attempts=0,
+    )
     await state.set_state(InterviewStates.awaiting_next)
     keyboard = InlineKeyboardMarkup(
         inline_keyboard=[

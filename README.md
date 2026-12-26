@@ -32,7 +32,7 @@ replies**, and gives structured text feedback on your answers and English clarit
 
 | | Free | Pro |
 |---|---|---|
-| Welcome pool | 10 questions (one-time) | 10 questions (one-time) |
+| Welcome pool | 5 questions (one-time) | 5 questions (one-time) |
 | After that | 3 / week | 100 / month |
 | Notifications | Weekly reset reminder | — |
 
