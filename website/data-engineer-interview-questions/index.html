@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Data Engineer Interview Questions — Practice Answering Out Loud | Tech Interview Coach AI</title>
+  <meta name="description" content="10 realistic data engineering interview questions on pipelines, SQL, modelling and streaming — plus voice practice in Telegram with AI feedback. Free to start." />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://techinterviewcoach.net/data-engineer-interview-questions/" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="apple-touch-icon" href="/favicon.svg" />
+  <meta name="theme-color" content="#3b82f6" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="Data Engineer Interview Questions — Practice Answering Out Loud | Tech Interview Coach AI" />
+  <meta property="og:description" content="10 realistic data engineering interview questions on pipelines, SQL, modelling and streaming — plus voice practice in Telegram with AI feedback. Free to start." />
+  <meta property="og:url" content="https://techinterviewcoach.net/data-engineer-interview-questions/" />
+  <meta property="og:image" content="https://techinterviewcoach.net/og-image.png?v=3" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:site_name" content="Tech Interview Coach AI" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Data Engineer Interview Questions — Practice Answering Out Loud | Tech Interview Coach AI" />
+  <meta name="twitter:description" content="10 realistic data engineering interview questions on pipelines, SQL, modelling and streaming — plus voice practice in Telegram with AI feedback. Free to start." />
+  <meta name="twitter:image" content="https://techinterviewcoach.net/og-image.png?v=3" />
+  <link rel="stylesheet" href="/styles.css" />
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "What do data engineering interviews focus on?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "SQL, data modelling, pipeline design and reliability (idempotency, backfills, late data), one batch-vs-streaming architecture discussion, and stakeholder communication. Tool questions matter less than explaining failure behaviour."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Do I need to know a specific stack like Spark or Airflow?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Concepts transfer; interviewers probe principles through whatever stack you know. Say your stack when you start a practice session — for example \"Data engineer, dbt, Snowflake, Airflow\" — and questions will use it."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How can I practise explaining pipelines in English?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Describe one real pipeline out loud in two minutes: source, transformations, checks, failure handling. Repeat with feedback until the structure is automatic. Voice practice with scoring shows where explanations get vague."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Is the first session really free?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. You get 5 welcome questions free, then 3 questions per week. Pro is $8.50/month or $75/year for 100 questions a month. No credit card is needed for the free tier."
+      }
+    }
+  ]
+}
+  </script>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "Home",
+      "item": "https://techinterviewcoach.net/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "Interview questions",
+      "item": "https://techinterviewcoach.net/interview-questions/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 3,
+      "name": "Data Engineer interview questions",
+      "item": "https://techinterviewcoach.net/data-engineer-interview-questions/"
+    }
+  ]
+}
+  </script>
+</head>
+<body>
+<nav>
+  <div class="container nav-inner">
+    <a href="/" class="logo" aria-label="Tech Interview Coach AI home">
+      <span class="logo-icon">🎙</span>
+      Tech Interview Coach AI
+    </a>
+    <ul class="nav-links">
+      <li><a href="/interview-questions/">Interview questions</a></li>
+      <li><a href="/#how-it-works">How it works</a></li>
+      <li><a href="/#pricing">Pricing</a></li>
+      <li><a href="/#faq">FAQ</a></li>
+    </ul>
+    <a href="https://t.me/TechInterviewCoach_bot?start=seo_data" class="btn btn-tg" rel="noopener" target="_blank">Open in Telegram ↗</a>
+  </div>
+</nav>
+
+<header class="page-hero">
+  <div class="hero-glow" aria-hidden="true"></div>
+  <div class="container narrow">
+    <p class="breadcrumb"><a href="/">Home</a> › <a href="/interview-questions/">Interview questions</a> › Data Engineer</p>
+    <div class="tag">📊 Data Engineer interview prep</div>
+    <h1>Data Engineer interview questions — <span>practice answering out loud</span></h1>
+    <p class="lede">Ten realistic data engineer questions, what interviewers are really assessing, and a free 5-question voice session in Telegram to practise your answers with AI feedback.</p>
+    <div class="hero-ctas">
+      <a href="https://t.me/TechInterviewCoach_bot?start=seo_data" class="btn btn-tg btn-hero" rel="noopener" target="_blank">🚀 Practise data engineer questions free</a>
+      <a href="#questions" class="btn btn-outline btn-hero">See the questions ↓</a>
+    </div>
+    <p class="cta-note">Free: 5 welcome questions, then 3 per week. No install, no credit card. English only.</p>
+  </div>
+</header>
+
+<article>
+  <div class="container narrow">
+    <p>Data engineering interviews mix SQL fluency with pipeline judgement: idempotent loads, late-arriving data, schema changes at 3 a.m., and stakeholders asking why yesterday's numbers moved. Interviewers listen for whether you think about correctness and recovery, not just tools.</p>
+    <p>Naming tools is easy; explaining what happens when a pipeline runs twice, or a source sends duplicates, is the real test. The questions below focus on those moments. Practise answering out loud — data vocabulary (partitioning, watermarks, exactly-once) has to come out fluently, especially if English is your second language.</p>
+    <h2>What data engineer interviewers actually assess</h2>
+    <ul>
+      <li><strong>SQL fluency.</strong> Window functions, deduplication, incremental loads, and reading a query plan.</li>
+      <li><strong>Pipeline reliability.</strong> Idempotency, retries, backfills, and designing so a rerun is boring.</li>
+      <li><strong>Data modelling.</strong> Star schemas, slowly changing dimensions, and grain — chosen for the questions asked.</li>
+      <li><strong>Batch vs streaming judgement.</strong> Latency requirements first, technology second.</li>
+      <li><strong>Data quality thinking.</strong> Contracts, tests, freshness checks, and communicating bad data early.</li>
+    </ul>
+
+    <h2 id="questions">10 data engineer interview questions to practise</h2>
+    <p>Try answering each one out loud in 60–90 seconds before you look anything up. Notice where you hesitate — that hesitation is the preparation gap, and it rarely shows up when you only read.</p>
+    <div class="q-group">
+      <h3>SQL and modelling</h3>
+      <ol>
+        <li>Write a query to find each customer&#x27;s second order. How does your approach change at a billion rows?</li>
+        <li>How do you deduplicate events that arrive late and out of order?</li>
+        <li>Explain slowly changing dimensions. When is Type 2 worth the complexity?</li>
+      </ol>
+    </div>
+    <div class="q-group">
+      <h3>Pipelines and reliability</h3>
+      <ol>
+        <li>Design an idempotent daily load: the job can rerun any day without double-counting. How?</li>
+        <li>A source system changes a column type without telling you. How does your pipeline react?</li>
+        <li>How do you backfill six months of data without breaking downstream dashboards?</li>
+        <li>What data quality checks do you put on a pipeline that finance depends on?</li>
+      </ol>
+    </div>
+    <div class="q-group">
+      <h3>Architecture and behavioural</h3>
+      <ol>
+        <li>Batch or streaming for fraud detection with a 30-second budget? Defend your choice.</li>
+        <li>Design ingestion for 200 partner files a day, all in slightly different formats.</li>
+        <li>Tell me about a time the numbers were wrong. How did you find out, and who did you tell?</li>
+      </ol>
+    </div>
+
+    <div class="callout">
+      <h3>Practise these by voice, with feedback</h3>
+      <p>Open the bot, tap the Data Engineer role button (or type your exact stack, or paste a job description). You get a 5-question session: each question arrives as a voice message, you reply by voice — the first answer can be typed if you cannot talk — and you immediately receive a content score, an English-clarity score, what you missed, and an ideal-answer hint. Retry any question to improve it.</p>
+      <a href="https://t.me/TechInterviewCoach_bot?start=seo_data" class="btn btn-tg btn-hero" rel="noopener" target="_blank">Start my free session ↗</a>
+    </div>
+
+    <h2>How a practice session works</h2>
+    <ol>
+      <li><strong>Pick your role.</strong> One tap on a role button, or type your position and stack in one message.</li>
+      <li><strong>Answer by voice.</strong> Five questions, asked as voice messages, like a real interview call.</li>
+      <li><strong>Get scored feedback.</strong> Content and English clarity out of 10, strengths, gaps, and an ideal-answer hint after every answer.</li>
+      <li><strong>Retry and track.</strong> Re-answer to improve, then follow your progress with <code>/stats</code>.</li>
+    </ol>
+    <p>Free tier: 5 welcome questions, then 3 questions per week. Pro ($8.50/month or $75/year) raises that to 100 questions a month for daily practice before a big interview.</p>
+
+    <h2>Frequently asked questions</h2>
+    <div class="faq-list">
+      <details>
+        <summary>What do data engineering interviews focus on?</summary>
+        <div class="faq-answer">SQL, data modelling, pipeline design and reliability (idempotency, backfills, late data), one batch-vs-streaming architecture discussion, and stakeholder communication. Tool questions matter less than explaining failure behaviour.</div>
+      </details>
+      <details>
+        <summary>Do I need to know a specific stack like Spark or Airflow?</summary>
+        <div class="faq-answer">Concepts transfer; interviewers probe principles through whatever stack you know. Say your stack when you start a practice session — for example &quot;Data engineer, dbt, Snowflake, Airflow&quot; — and questions will use it.</div>
+      </details>
+      <details>
+        <summary>How can I practise explaining pipelines in English?</summary>
+        <div class="faq-answer">Describe one real pipeline out loud in two minutes: source, transformations, checks, failure handling. Repeat with feedback until the structure is automatic. Voice practice with scoring shows where explanations get vague.</div>
+      </details>
+      <details>
+        <summary>Is the first session really free?</summary>
+        <div class="faq-answer">Yes. You get 5 welcome questions free, then 3 questions per week. Pro is $8.50/month or $75/year for 100 questions a month. No credit card is needed for the free tier.</div>
+      </details>
+    </div>
+
+    <h2>Keep practising</h2>
+    <div class="cards-grid">
+      <a class="card" href="/backend-interview-questions/">
+        <span class="card-icon" aria-hidden="true">🎙</span>
+        <h3>Backend interview questions</h3>
+        <p>Sample questions and voice practice for backend roles.</p>
+      </a>
+      <a class="card" href="/devops-interview-questions/">
+        <span class="card-icon" aria-hidden="true">🎙</span>
+        <h3>DevOps interview questions</h3>
+        <p>Sample questions and voice practice for devops roles.</p>
+      </a>
+      <a class="card" href="/questions/tell-me-about-yourself/">
+        <span class="card-icon" aria-hidden="true">💬</span>
+        <h3>Tell me about yourself</h3>
+        <p>Structure, example outline and mistakes to avoid.</p>
+      </a>
+      <a class="card" href="/interview-questions/">
+        <span class="card-icon" aria-hidden="true">🗂️</span>
+        <h3>All interview questions</h3>
+        <p>Browse every role and question guide.</p>
+      </a>
+    </div>
+
+  </div>
+</article>
+
+<section id="cta-banner">
+  <div class="container">
+    <h2>Reading answers is not the same as saying them.</h2>
+    <p>Start a free 5-question voice session in Telegram — no install, no credit card.</p>
+    <a href="https://t.me/TechInterviewCoach_bot?start=seo_data" class="btn btn-tg btn-hero" rel="noopener" target="_blank">🚀 Start free on Telegram</a>
+  </div>
+</section>
+
+<footer>
+  <div class="container footer-inner">
+    <div>
+      <a href="/" class="footer-logo">🎙 Tech Interview Coach AI</a>
+      <p class="footer-copy">© 2026 Tech Interview Coach AI. All rights reserved.</p>
+    </div>
+    <ul class="footer-links">
+      <li><a href="/interview-questions/">Interview questions</a></li>
+      <li><a href="https://t.me/TechInterviewCoach_bot?start=seo_data" rel="noopener" target="_blank">Telegram Bot</a></li>
+      <li><a href="/#pricing">Pricing</a></li>
+      <li><a href="/privacy.html">Privacy Policy</a></li>
+      <li><a href="mailto:info@techinterviewcoach.net">Contact</a></li>
+    </ul>
+  </div>
+</footer>
+</body>
+</html>

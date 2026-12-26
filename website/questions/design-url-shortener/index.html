@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>How to Answer “Design a URL Shortener” in a System Design Interview | Tech Interview Coach AI</title>
+  <meta name="description" content="A spoken-answer framework for the URL shortener system design question: requirements, estimates, design, bottlenecks, mistakes, and free voice practice." />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://techinterviewcoach.net/questions/design-url-shortener/" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="apple-touch-icon" href="/favicon.svg" />
+  <meta name="theme-color" content="#3b82f6" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="How to Answer “Design a URL Shortener” in a System Design Interview | Tech Interview Coach AI" />
+  <meta property="og:description" content="A spoken-answer framework for the URL shortener system design question: requirements, estimates, design, bottlenecks, mistakes, and free voice practice." />
+  <meta property="og:url" content="https://techinterviewcoach.net/questions/design-url-shortener/" />
+  <meta property="og:image" content="https://techinterviewcoach.net/og-image.png?v=3" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:site_name" content="Tech Interview Coach AI" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="How to Answer “Design a URL Shortener” in a System Design Interview | Tech Interview Coach AI" />
+  <meta name="twitter:description" content="A spoken-answer framework for the URL shortener system design question: requirements, estimates, design, bottlenecks, mistakes, and free voice practice." />
+  <meta name="twitter:image" content="https://techinterviewcoach.net/og-image.png?v=3" />
+  <link rel="stylesheet" href="/styles.css" />
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "How do I generate short codes without collisions?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Encode a unique ID in base62 — seven characters give about 3.5 trillion combinations. Alternatives are hashing the URL and handling collisions, or pre-generating random codes. Discuss predictability versus coordination cost."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Why is caching so effective for URL shorteners?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Traffic is extremely skewed: a small fraction of links gets most clicks. A modest Redis cache in front of the database absorbs the majority of redirects, so the database load stays small even at high read volume."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How do I practise system design answers out loud?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Narrate the structure — clarify, estimate, design, bottlenecks — against a timer, and record where you stall. The bot includes design questions in backend and full-stack sessions and scores how clearly you explain trade-offs."
+      }
+    }
+  ]
+}
+  </script>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "Home",
+      "item": "https://techinterviewcoach.net/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "Interview questions",
+      "item": "https://techinterviewcoach.net/interview-questions/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 3,
+      "name": "Design a URL shortener",
+      "item": "https://techinterviewcoach.net/questions/design-url-shortener/"
+    }
+  ]
+}
+  </script>
+</head>
+<body>
+<nav>
+  <div class="container nav-inner">
+    <a href="/" class="logo" aria-label="Tech Interview Coach AI home">
+      <span class="logo-icon">🎙</span>
+      Tech Interview Coach AI
+    </a>
+    <ul class="nav-links">
+      <li><a href="/interview-questions/">Interview questions</a></li>
+      <li><a href="/#how-it-works">How it works</a></li>
+      <li><a href="/#pricing">Pricing</a></li>
+      <li><a href="/#faq">FAQ</a></li>
+    </ul>
+    <a href="https://t.me/TechInterviewCoach_bot?start=seo_q_design_url_shortener" class="btn btn-tg" rel="noopener" target="_blank">Open in Telegram ↗</a>
+  </div>
+</nav>
+
+<header class="page-hero">
+  <div class="hero-glow" aria-hidden="true"></div>
+  <div class="container narrow">
+    <p class="breadcrumb"><a href="/">Home</a> › <a href="/interview-questions/">Interview questions</a> › Design a URL shortener</p>
+    <div class="tag">💬 Interview question guide</div>
+    <h1>How to answer <span>“Design a URL shortener”</span></h1>
+    <p class="lede">A spoken-answer structure, an example outline in original wording, the mistakes that cost candidates points — and a free voice session to practise it with feedback.</p>
+    <div class="hero-ctas">
+      <a href="https://t.me/TechInterviewCoach_bot?start=seo_q_design_url_shortener" class="btn btn-tg btn-hero" rel="noopener" target="_blank">🚀 Practise this by voice, free</a>
+      <a href="#structure" class="btn btn-outline btn-hero">See the structure ↓</a>
+    </div>
+    <p class="cta-note">Free: 5 welcome questions, then 3 per week. No install, no credit card. English only.</p>
+  </div>
+</header>
+
+<article>
+  <div class="container narrow">
+    <p>The URL shortener is the hello-world of system design interviews, which makes it a test of method rather than knowledge. Interviewers watch whether you clarify requirements, estimate scale, and only then draw boxes — or whether you jump straight to a database schema.</p>
+    <p>A strong spoken answer runs four to six minutes in a real interview, structured so the interviewer can interrupt with follow-ups. The outline below is that structure. Practise narrating it out loud; system design is a conversation, and silent diagramming does not transfer.</p>
+    <h2 id="structure">A structure that works out loud</h2>
+    <ol>
+      <li><strong>Clarify (30 seconds).</strong> Read-heavy or write-heavy? Custom aliases? Expiry? Analytics? Assume 100M redirects a day and 1M new links a day unless told otherwise.</li>
+      <li><strong>Estimate (30 seconds).</strong> 100M reads/day is roughly 1,200 reads/second average, maybe 5,000 at peak. Storage: a billion links at ~500 bytes is about 500 GB. Reads dominate — that drives the design.</li>
+      <li><strong>Core design (2 minutes).</strong> API: create link, redirect. Generate a short code from an auto-increment ID encoded in base62, or hash with collision handling. Store code → URL in a key-value friendly database with a unique index on the code.</li>
+      <li><strong>Scale the reads (1 minute).</strong> Cache hot codes in Redis or at the CDN edge; redirects are cacheable. Stateless app servers behind a load balancer. The database sees mostly cache misses.</li>
+      <li><strong>Bottlenecks and trade-offs (1 minute).</strong> Hot keys, abuse and malicious URLs, code predictability, analytics write volume. Name what you would add next and what you deliberately skipped.</li>
+    </ol>
+
+    <h2>Example answer outline</h2>
+    <p>"I'll assume this is read-heavy: a million new links a day, a hundred million redirects. That's about 1,200 redirects a second on average, so reads drive the design."</p>
+    <p>"For codes, I'll take an auto-incrementing ID and base62-encode it — seven characters covers trillions of links, no collisions, no coordination. The trade-off is predictability, so if that matters I'd add a random component or use a hash with a uniqueness check."</p>
+    <p>"Storage is simple: code, long URL, owner, created-at, expiry, with a unique index on code. Redirects check a Redis cache first — the top fraction of links will serve most traffic — and fall through to the database on a miss. App servers are stateless, so scaling reads is adding instances and cache."</p>
+    <p>"What I'd watch: a single viral link creating a hot key, abuse reporting, and analytics — I'd count clicks asynchronously through a queue rather than writing on the redirect path."</p>
+
+    <h2>Common mistakes</h2>
+    <ul>
+      <li><strong>Designing before clarifying.</strong> Scale assumptions change everything. State yours in the first minute.</li>
+      <li><strong>No numbers.</strong> "It needs to scale" is not an estimate. Even rough arithmetic separates strong answers.</li>
+      <li><strong>Over-engineering.</strong> Sharding, multi-region and Kafka in minute two, before the basic design works, reads as buzzword recall.</li>
+      <li><strong>Forgetting the redirect semantics.</strong> 301 vs 302 matters: permanent redirects get cached by browsers, which breaks click analytics and link editing. Mention the choice.</li>
+    </ul>
+
+    <div class="callout">
+      <h3>Say it out loud, get it scored</h3>
+      <p>Reading a structure is not the same as producing it under pressure. In the bot you answer questions like this by voice — the first answer of a session can be typed — and immediately get a content score, an English-clarity score, what you missed, and an ideal-answer hint. Five questions per session, about ten minutes.</p>
+      <a href="https://t.me/TechInterviewCoach_bot?start=seo_q_design_url_shortener" class="btn btn-tg btn-hero" rel="noopener" target="_blank">Start my free session ↗</a>
+    </div>
+
+    <h2>Frequently asked questions</h2>
+    <div class="faq-list">
+      <details>
+        <summary>How do I generate short codes without collisions?</summary>
+        <div class="faq-answer">Encode a unique ID in base62 — seven characters give about 3.5 trillion combinations. Alternatives are hashing the URL and handling collisions, or pre-generating random codes. Discuss predictability versus coordination cost.</div>
+      </details>
+      <details>
+        <summary>Why is caching so effective for URL shorteners?</summary>
+        <div class="faq-answer">Traffic is extremely skewed: a small fraction of links gets most clicks. A modest Redis cache in front of the database absorbs the majority of redirects, so the database load stays small even at high read volume.</div>
+      </details>
+      <details>
+        <summary>How do I practise system design answers out loud?</summary>
+        <div class="faq-answer">Narrate the structure — clarify, estimate, design, bottlenecks — against a timer, and record where you stall. The bot includes design questions in backend and full-stack sessions and scores how clearly you explain trade-offs.</div>
+      </details>
+    </div>
+
+    <h2>Keep practising</h2>
+    <div class="cards-grid">
+      <a class="card" href="/backend-interview-questions/">
+        <span class="card-icon" aria-hidden="true">🎙</span>
+        <h3>Backend interview questions</h3>
+        <p>Sample questions and voice practice for backend roles.</p>
+      </a>
+      <a class="card" href="/full-stack-interview-questions/">
+        <span class="card-icon" aria-hidden="true">🎙</span>
+        <h3>Full-Stack interview questions</h3>
+        <p>Sample questions and voice practice for full-stack roles.</p>
+      </a>
+      <a class="card" href="/questions/explain-async-await/">
+        <span class="card-icon" aria-hidden="true">💬</span>
+        <h3>Explain async/await</h3>
+        <p>Structure, example outline and mistakes to avoid.</p>
+      </a>
+      <a class="card" href="/interview-questions/">
+        <span class="card-icon" aria-hidden="true">🗂️</span>
+        <h3>All interview questions</h3>
+        <p>Browse every role and question guide.</p>
+      </a>
+    </div>
+
+  </div>
+</article>
+
+<section id="cta-banner">
+  <div class="container">
+    <h2>Reading answers is not the same as saying them.</h2>
+    <p>Start a free 5-question voice session in Telegram — no install, no credit card.</p>
+    <a href="https://t.me/TechInterviewCoach_bot?start=seo_q_design_url_shortener" class="btn btn-tg btn-hero" rel="noopener" target="_blank">🚀 Start free on Telegram</a>
+  </div>
+</section>
+
+<footer>
+  <div class="container footer-inner">
+    <div>
+      <a href="/" class="footer-logo">🎙 Tech Interview Coach AI</a>
+      <p class="footer-copy">© 2026 Tech Interview Coach AI. All rights reserved.</p>
+    </div>
+    <ul class="footer-links">
+      <li><a href="/interview-questions/">Interview questions</a></li>
+      <li><a href="https://t.me/TechInterviewCoach_bot?start=seo_q_design_url_shortener" rel="noopener" target="_blank">Telegram Bot</a></li>
+      <li><a href="/#pricing">Pricing</a></li>
+      <li><a href="/privacy.html">Privacy Policy</a></li>
+      <li><a href="mailto:info@techinterviewcoach.net">Contact</a></li>
+    </ul>
+  </div>
+</footer>
+</body>
+</html>
