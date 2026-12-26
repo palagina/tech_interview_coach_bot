@@ -389,16 +389,20 @@ async def api_stats() -> dict:
             }
         )
 
+        # Reuse one expression object: two separately built payload["source"]
+        # expressions get distinct bind params, and Postgres then rejects the
+        # GROUP BY as not matching the selected expression.
+        source_expr = BotEvent.payload["source"].astext
         source_rows = await db.execute(
             select(
-                BotEvent.payload["source"].astext.label("source"),
+                source_expr.label("source"),
                 func.count(BotEvent.id).label("starts"),
             )
             .where(
                 BotEvent.event_type == "website_start",
                 BotEvent.created_at >= since_30d,
             )
-            .group_by(BotEvent.payload["source"].astext)
+            .group_by(source_expr)
             .order_by(func.count(BotEvent.id).desc())
         )
         website_sources_30d = collapse_website_sources(
