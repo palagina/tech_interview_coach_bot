@@ -108,9 +108,12 @@ async def analyse_answer(
                 {"role": "system", "content": _SYSTEM_PROMPT},
                 {"role": "user", "content": prompt},
             ],
-            temperature=0.4,
+            max_completion_tokens=4000,
         )
-        return json.loads(response.choices[0].message.content)
+        parsed = json.loads(response.choices[0].message.content or "{}")
+        if not isinstance(parsed, dict) or not parsed:
+            raise ValueError("Empty feedback from model")
+        return parsed
     except Exception as exc:  # noqa: BLE001
         log.error("feedback_failed", error=str(exc))
         return _empty_feedback("Feedback generation failed. Please try again.")
@@ -142,10 +145,12 @@ async def generate_example_answer(
                 {"role": "system", "content": _EXAMPLE_SYSTEM_PROMPT},
                 {"role": "user", "content": prompt},
             ],
-            temperature=0.6,
-            max_tokens=200,
+            max_completion_tokens=1000,
         )
-        return response.choices[0].message.content.strip()
+        text = (response.choices[0].message.content or "").strip()
+        if not text:
+            raise ValueError("Empty example answer from model")
+        return text
     except Exception as exc:  # noqa: BLE001
         log.error("example_answer_failed", error=str(exc))
         return "Sorry, couldn't generate an example right now."

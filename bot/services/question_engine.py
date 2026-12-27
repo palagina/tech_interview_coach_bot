@@ -84,9 +84,9 @@ async def generate_questions(
                 {"role": "system", "content": _SYSTEM_PROMPT},
                 {"role": "user", "content": _build_user_prompt(position, vacancy, n, exclude)},
             ],
-            temperature=0.8,
+            max_completion_tokens=4000,
         )
-        payload = json.loads(response.choices[0].message.content)
+        payload = json.loads(response.choices[0].message.content or "{}")
         questions = payload.get("questions", [])
         if not questions:
             raise ValueError("Empty questions list from model")

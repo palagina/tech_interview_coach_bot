@@ -9,7 +9,7 @@ _settings = get_settings()
 
 
 async def transcribe(audio_bytes: bytes, filename: str = "voice.ogg") -> str:
-    """Transcribe a user's voice reply to English text via Whisper."""
+    """Transcribe a user's voice reply to English text via OpenAI transcription."""
     buffer = io.BytesIO(audio_bytes)
     buffer.name = filename
     try:

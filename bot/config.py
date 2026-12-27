@@ -17,11 +17,11 @@ class Settings(BaseSettings):
 
     # OpenAI
     openai_api_key: str = Field(alias="OPENAI_API_KEY")
-    question_model: str = Field(default="gpt-4o", alias="QUESTION_MODEL")
-    feedback_model: str = Field(default="gpt-4o-mini", alias="FEEDBACK_MODEL")
-    tts_model: str = Field(default="tts-1", alias="TTS_MODEL")
-    tts_voice: str = Field(default="onyx", alias="TTS_VOICE")
-    stt_model: str = Field(default="whisper-1", alias="STT_MODEL")
+    question_model: str = Field(default="gpt-6.1-terra", alias="QUESTION_MODEL")
+    feedback_model: str = Field(default="gpt-6-luna", alias="FEEDBACK_MODEL")
+    tts_model: str = Field(default="gpt-realtime-2.1-mini", alias="TTS_MODEL")
+    tts_voice: str = Field(default="ash", alias="TTS_VOICE")
+    stt_model: str = Field(default="gpt-transcribe", alias="STT_MODEL")
 
     # Database
     postgres_host: str = Field(default="localhost", alias="POSTGRES_HOST")

@@ -1,3 +1,4 @@
+import html
 import time
 
 from aiogram import Bot, F, Router
@@ -33,7 +34,7 @@ router = Router()
 MAX_ATTEMPTS = 3
 
 # Anti-spam for empty / inaudible voice messages. Voice notes shorter than this
-# are treated as empty without spending a Whisper call. After this many
+# are treated as empty without spending a transcription call. After this many
 # consecutive empties the user is put on a short cooldown to stop flooding.
 MIN_VOICE_SECONDS = 1
 EMPTY_MAX = 3
@@ -411,12 +412,38 @@ async def _deliver_question_audio(
                         await repo.set_question_audio(db, question_id, sent.voice.file_id)
         except TelegramBadRequest as exc:
             if "VOICE_MESSAGES_FORBIDDEN" not in str(exc):
-                raise
+                log.error(
+                    "voice_question_failed_text_fallback",
+                    question_id=question_id,
+                    error=str(exc),
+                )
+                await _send_question_text(message, question, caption)
+                return
             log.info("voice_forbidden_audio_fallback", question_id=question_id)
-            audio = await synthesize_voice(question.text)
-            await message.answer_audio(
-                BufferedInputFile(audio, filename="question.ogg"), caption=caption
+            try:
+                audio = await synthesize_voice(question.text)
+                await message.answer_audio(
+                    BufferedInputFile(audio, filename="question.ogg"), caption=caption
+                )
+            except Exception as audio_exc:  # noqa: BLE001 - never break session
+                log.error(
+                    "audio_question_failed_text_fallback",
+                    question_id=question_id,
+                    error=str(audio_exc),
+                )
+                await _send_question_text(message, question, caption)
+        except Exception as exc:  # noqa: BLE001 - TTS/send must not break session
+            log.error(
+                "voice_question_failed_text_fallback",
+                question_id=question_id,
+                error=str(exc),
             )
+            await _send_question_text(message, question, caption)
+
+
+async def _send_question_text(message: Message, question, caption: str) -> None:
+    """Text fallback when voice delivery fails for any reason."""
+    await message.answer(f"{caption}\n\n{html.escape(question.text)}")
 
 
 async def _send_current_question(

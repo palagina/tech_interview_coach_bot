@@ -41,10 +41,10 @@ Users are identified by Telegram ID — deleting and re-adding the bot does **no
 ## Tech stack
 
 - **aiogram 3** — Telegram bot framework (async, FSM)
-- **OpenAI** — GPT-4o (questions), GPT-4o-mini (feedback), TTS (tts-1), Whisper (STT)
+- **OpenAI** — GPT-6.1 Terra (questions), GPT-6 Luna (feedback), Realtime TTS (gpt-realtime-2.1-mini), GPT Transcribe (STT)
 - **PostgreSQL 16** — users, sessions, questions, answers, events
 - **Redis 7** — FSM conversation state
-- **ffmpeg** — MP3 → OGG/Opus conversion for Telegram voice messages
+- **ffmpeg** — PCM → OGG/Opus conversion for Telegram voice messages
 - **FastAPI + Jinja2** — admin web panel
 - **Docker Compose** — local dev and production
 - **GitHub Actions** — CI (pytest) + CD (auto-deploy to Hetzner on push to main)
@@ -62,9 +62,9 @@ bot/
 │   └── migrations/        # Alembic migration versions
 ├── services/
 │   ├── openai_client.py   # shared AsyncOpenAI client (lazy, lru_cache)
-│   ├── question_engine.py # GPT-4o question generation (exclude already-asked)
-│   ├── tts.py             # OpenAI TTS → OGG voice
-│   ├── stt.py             # Whisper transcription
+│   ├── question_engine.py # question generation (exclude already-asked)
+│   ├── tts.py             # Realtime TTS → OGG voice
+│   ├── stt.py             # transcription
 │   ├── feedback.py        # answer analysis
 │   ├── quota.py           # free/pro quota logic
 │   └── notifications.py   # weekly quota-reset background task
@@ -250,6 +250,6 @@ Each daily backup is then also uploaded to B2. Leave blank to skip.
 ## Notes
 
 - TTS audio is cached: after the first send the Telegram `file_id` is stored so repeated questions cost nothing extra.
-- Answer length is capped (default 180 s) to keep Whisper costs predictable.
+- Answer length is capped (default 180 s) to keep transcription costs predictable.
 - Daily session limit (default 3) prevents abuse.
 - `httpx` is pinned to `>=0.27.0,<0.28.0` due to a transport compatibility issue with the OpenAI SDK.
