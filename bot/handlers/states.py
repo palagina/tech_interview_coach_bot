@@ -11,6 +11,3 @@ class InterviewStates(StatesGroup):
 class SupportStates(StatesGroup):
     waiting_feedback = State()
 
-
-class ResearchStates(StatesGroup):
-    answering = State()
