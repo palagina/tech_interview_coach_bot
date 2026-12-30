@@ -943,5 +943,10 @@
   </div>
 </footer>
 
+<script>
+// Attribute Product Hunt traffic: ?utm_source=producthunt -> bot start=producthunt
+(function(){var s=new URLSearchParams(location.search).get('utm_source');
+if(s&&/^[a-z0-9_-]{1,32}$/i.test(s)){document.querySelectorAll('a[href*="t.me/TechInterviewCoach_bot"]').forEach(function(a){a.href='https://t.me/TechInterviewCoach_bot?start='+s.toLowerCase();});}})();
+</script>
 </body>
 </html>
